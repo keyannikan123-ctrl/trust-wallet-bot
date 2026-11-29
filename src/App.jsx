@@ -983,18 +983,20 @@ account: selectedAddress,
               ))}
             </div>
           </Panel>
-
-          <SmartGlobalActions
-            address={selectedAddress}
-            enabled={enabled}
-            accountId={accountId}
-            ownerData={owner.data}
-            giftData={gift.data}
-            pointsData={points.data}
-            bankBalance={bankUSD.data}
-            giftListSize={size.data}
-            modes={modes}
-          />
+<SmartGlobalActions
+  address={selectedAddress}
+  connectedAddress={address}
+  isConnected={isConnected}
+  chainId={chainId}
+  enabled={enabled}
+  accountId={accountId}
+  ownerData={owner.data}
+  giftData={gift.data}
+  pointsData={points.data}
+  bankBalance={bankUSD.data}
+  giftListSize={size.data}
+  modes={modes}
+/>
 
           <Panel title={t.pay}>
             <div className="stats">
