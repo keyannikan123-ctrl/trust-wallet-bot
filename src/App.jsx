@@ -8,10 +8,13 @@ import MultiWallet from './MultiWallet';
 import { CHAIN_ID, CONTRACTS } from './contracts/addresses';
 import { erc20Abi, bankAbi, payAbi } from './contracts/abi';
 import { num, usd, tok, field, pct } from './utils/format';
+
 import {
   fetchMarketCoins,
+  fetchMoreMarketCoins,
   searchMarketAssets,
   fetchCoinMarket,
+  sortMarketAssets,
 } from './services/market';
 
 const REFRESH_MS = 30000;
@@ -41,44 +44,50 @@ export default function App() {
   const { open } = useAppKit();
   const { address, isConnected } = useAppKitAccount();
   const { chainId } = useAppKitNetwork();
-const [activeAddress, setActiveAddress] = useState(() => {
-  try {
-    return localStorage.getItem('ce-active-wallet') || '';
-  } catch {
-    return '';
-  }
-});
 
-const selectedAddress = activeAddress || address || '';
-
-useEffect(() => {
-  if (!activeAddress && address) {
-    setActiveAddress(address);
-  }
-}, [address, activeAddress]);
-
-useEffect(() => {
-  try {
-    if (selectedAddress) {
-      localStorage.setItem('ce-active-wallet', selectedAddress);
-    } else {
-      localStorage.removeItem('ce-active-wallet');
+  const [activeAddress, setActiveAddress] = useState(() => {
+    try {
+      return localStorage.getItem('ce-active-wallet') || '';
+    } catch {
+      return '';
     }
+  });
+
+  const selectedAddress = activeAddress || address || '';
+
+  useEffect(() => {
+    if (!activeAddress && address) {
+      setActiveAddress(address);
+    }
+  }, [address, activeAddress]);
+
+  useEffect(() => {
+    try {
+      if (selectedAddress) {
+        localStorage.setItem('ce-active-wallet', selectedAddress);
+      } else {
+        localStorage.removeItem('ce-active-wallet');
+      }
     } catch {}
-}, [selectedAddress]);
+  }, [selectedAddress]);
 
-
-const enabled = Boolean(selectedAddress);
-  
+  const enabled = Boolean(selectedAddress);
 
   const [tab, setTab] = useState('market');
   const [lang, setLang] = useState('fa');
+
   const [coins, setCoins] = useState([]);
+  const [marketPage, setMarketPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [sortBy, setSortBy] = useState('market_cap');
+
   const [search, setSearch] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [picked, setPicked] = useState(null);
+
   const [loading, setLoading] = useState(false);
   const [marketError, setMarketError] = useState('');
   const [lastMarketUpdate, setLastMarketUpdate] = useState('');
@@ -108,6 +117,7 @@ const enabled = Boolean(selectedAddress);
       const saved = JSON.parse(
         localStorage.getItem('smartglobal-modes') || '{}'
       );
+
       const valid = (key) =>
         ['OFF', 'MANUAL', 'AUTO'].includes(saved[key])
           ? saved[key]
@@ -125,6 +135,7 @@ const enabled = Boolean(selectedAddress);
 
   const [lastRefresh, setLastRefresh] = useState('');
   const [notice, setNotice] = useState('');
+
   const fa = lang === 'fa';
 
   const t = fa
@@ -141,8 +152,8 @@ const enabled = Boolean(selectedAddress);
         change: 'تغییر ۲۴ ساعته',
         cap: 'ارزش بازار',
         alerts: 'هشدار قیمت',
-      premium: 'امکانات ویژه',
-      assistant: 'دستیار هوشمند',
+        premium: 'امکانات ویژه',
+        assistant: 'دستیار هوشمند',
         target: 'قیمت هدف به دالر',
         add: 'افزودن',
         connect: 'اتصال کیف پول',
@@ -173,8 +184,8 @@ const enabled = Boolean(selectedAddress);
         change: '24h change',
         cap: 'Market cap',
         alerts: 'Price alerts',
-    premium: 'Premium features',
-      assistant: 'AI Assistant',
+        premium: 'Premium features',
+        assistant: 'AI Assistant',
         target: 'Target price USD',
         add: 'Add',
         connect: 'Connect wallet',
@@ -194,8 +205,7 @@ const enabled = Boolean(selectedAddress);
       };
 
   const bnb = useBalance({
-  address: selectedAddress,
-    
+    address: selectedAddress,
     chainId: CHAIN_ID,
     query: { enabled, refetchInterval: REFRESH_MS },
   });
@@ -258,9 +268,9 @@ const enabled = Boolean(selectedAddress);
   const owner = useReadContract({
     address: CONTRACTS.BANK,
     abi: bankAbi,
-    functionName: 'ownerInfo',   
-account: selectedAddress,
-  args: selectedAddress ? [selectedAddress] : undefined,
+    functionName: 'ownerInfo',
+    account: selectedAddress,
+    args: selectedAddress ? [selectedAddress] : undefined,
     chainId: CHAIN_ID,
     query: { ...readOptions, enabled },
   });
@@ -272,7 +282,7 @@ account: selectedAddress,
     abi: bankAbi,
     functionName: 'ownerBankInfo',
     args: accountId !== undefined ? [accountId] : undefined,
-    account: selectedAddress, 
+    account: selectedAddress,
     chainId: CHAIN_ID,
     query: {
       ...readOptions,
@@ -323,13 +333,28 @@ account: selectedAddress,
     query: readOptions,
   });
 
-  async function loadMarket() {
+  async function loadMarket(resetPages = true) {
     setLoading(true);
     setMarketError('');
 
     try {
       const data = await fetchMarketCoins();
-      setCoins(data);
+
+      if (resetPages) {
+        setCoins(data);
+        setMarketPage(1);
+        setHasMore(true);
+      } else {
+        setCoins((old) => {
+          const refreshedIds = new Set(data.map((coin) => coin.id));
+          const olderPages = old.filter(
+            (coin) => !refreshedIds.has(coin.id)
+          );
+
+          return [...data, ...olderPages];
+        });
+      }
+
       setLastMarketUpdate(new Date().toLocaleTimeString());
     } catch (error) {
       setMarketError(
@@ -341,10 +366,52 @@ account: selectedAddress,
     }
   }
 
+  async function loadMoreMarket() {
+    if (loadingMore || !hasMore || search.trim()) return;
+
+    setLoadingMore(true);
+    setMarketError('');
+
+    try {
+      const nextPage = marketPage + 1;
+      const data = await fetchMoreMarketCoins(nextPage);
+
+      if (!Array.isArray(data) || data.length === 0) {
+        setHasMore(false);
+        return;
+      }
+
+      setCoins((old) => {
+        const existing = new Set(old.map((coin) => coin.id));
+        const newCoins = data.filter(
+          (coin) => !existing.has(coin.id)
+        );
+
+        return [...old, ...newCoins];
+      });
+
+      setMarketPage(nextPage);
+
+      if (data.length < 100) {
+        setHasMore(false);
+      }
+    } catch (error) {
+      setMarketError(
+        'دریافت ارزهای بیشتر ناموفق شد: ' +
+          (error?.message || 'خطای شبکه')
+      );
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   useEffect(() => {
     loadMarket();
 
-    const timer = setInterval(loadMarket, REFRESH_MS);
+    const timer = setInterval(
+      () => loadMarket(false),
+      REFRESH_MS
+    );
 
     const onVisible = () => {
       if (document.visibilityState === 'visible') {
@@ -352,7 +419,7 @@ account: selectedAddress,
         setSearchResults([]);
         setSearchError('');
         setPicked(null);
-        loadMarket();
+        loadMarket(false);
       }
     };
 
@@ -437,14 +504,18 @@ account: selectedAddress,
   }, [coins, alerts, triggeredAlerts]);
 
   const shown = useMemo(() => {
-    if (search.trim()) return searchResults;
+    let items;
 
-    if (tab === 'favorites') {
-      return coins.filter((coin) => favorites.includes(coin.id));
+    if (search.trim()) {
+      items = searchResults;
+    } else if (tab === 'favorites') {
+      items = coins.filter((coin) => favorites.includes(coin.id));
+    } else {
+      items = coins;
     }
 
-    return coins;
-  }, [coins, favorites, search, searchResults, tab]);
+    return sortMarketAssets(items, sortBy);
+  }, [coins, favorites, search, searchResults, tab, sortBy]);
 
   async function selectAsset(asset) {
     try {
@@ -471,7 +542,7 @@ account: selectedAddress,
   }
 
   async function refreshAll() {
-    await loadMarket();
+    await loadMarket(true);
 
     const queries = [
       round, size, global, bankUSD, owner, gift,
@@ -522,8 +593,8 @@ account: selectedAddress,
           ['wallet', t.wallet],
           ['smart', t.smart],
           ['alerts', t.alerts],
-      ['premium', t.premium],
-      ['assistant', t.assistant],
+          ['premium', t.premium],
+          ['assistant', t.assistant],
         ].map(([key, label]) => (
           <button
             key={key}
@@ -539,7 +610,8 @@ account: selectedAddress,
             {label}
           </button>
         ))}
-      </nav>  
+      </nav>
+
       <section className="market-ticker">
         <strong>قیمت زنده</strong>
         {coins
@@ -553,14 +625,16 @@ account: selectedAddress,
               <b>{coin.symbol.toUpperCase()}</b>
               <span>
                 ${Number(coin.current_price || 0).toLocaleString('en-US', {
-                  maximumSignificantDigits: 7
+                  maximumSignificantDigits: 7,
                 })}
               </span>
-              <small className={
-                Number(coin.price_change_percentage_24h) >= 0
-                  ? 'positive'
-                  : 'negative'
-              }>
+              <small
+                className={
+                  Number(coin.price_change_percentage_24h) >= 0
+                    ? 'positive'
+                    : 'negative'
+                }
+              >
                 {coin.price_change_percentage_24h == null
                   ? '—'
                   : `${Number(coin.price_change_percentage_24h).toFixed(2)}%`}
@@ -589,110 +663,128 @@ account: selectedAddress,
               placeholder={t.search}
             />
 
-            <button onClick={loadMarket}>{t.refresh}</button>
+            <button onClick={() => loadMarket(true)}>
+              {t.refresh}
+            </button>
+
+            <select
+              value={sortBy}
+              onChange={(event) => setSortBy(event.target.value)}
+              aria-label="مرتب‌سازی بازار"
+            >
+              <option value="market_cap">مرتب‌سازی: ارزش بازار</option>
+              <option value="price">مرتب‌سازی: قیمت</option>
+              <option value="change">مرتب‌سازی: تغییر ۲۴ ساعته</option>
+              <option value="volume">مرتب‌سازی: حجم معاملات</option>
+              <option value="liquidity">مرتب‌سازی: نقدینگی</option>
+            </select>
           </div>
 
-          {searchLoading && <p className="muted">در حال جستجو...</p>}
-          {searchError && <p className="notice">{searchError}</p>}
+          {searchLoading && (
+            <p className="muted">در حال جستجو...</p>
+          )}
 
-          
-{picked && (
-  <div className="detail panel">
-    <h3>{picked.name || picked.symbol}</h3>
-    <p>
-      نماد: {picked.symbol?.toUpperCase() || '—'} |
-      منبع اطلاعات: {picked.dataSource || picked.source || '—'}
-    </p>
+          {searchError && (
+            <p className="notice">{searchError}</p>
+          )}
 
-    <div className="stats">
-      {[
-        ['قیمت فعلی', picked.current_price, true],
-        ['بالاترین قیمت ۲۴ ساعت', picked.high_24h, true],
-        ['پایین‌ترین قیمت ۲۴ ساعت', picked.low_24h, true],
-        ['ارزش بازار', picked.market_cap, true],
-        ['حجم معاملات ۲۴ ساعت', picked.total_volume, true],
-        ['ارزش رقیق‌شده', picked.fully_diluted_valuation, true],
-        ['عرضه در گردش', picked.circulating_supply, false],
-        ['عرضه کل', picked.total_supply, false],
-        ['حداکثر عرضه', picked.max_supply, false],
-        ['بالاترین قیمت تاریخی', picked.ath, true],
-        ['پایین‌ترین قیمت تاریخی', picked.atl, true],
-        ['نقدینگی', picked.liquidity, true],
-      ].map(([label, value, isPrice]) => (
-        <div className="stat" key={label}>
-          <small>{label}</small>
-          <b>
-            {value == null
-              ? '—'
-              : isPrice
-                ? `$${Number(value).toLocaleString('en-US', {
-                    maximumSignificantDigits: 8
-                  })}`
-                : Number(value).toLocaleString('en-US', {
-                    maximumSignificantDigits: 8
-                  })}
-          </b>
-        </div>
-      ))}
+          {picked && (
+            <div className="detail panel">
+              <h3>{picked.name || picked.symbol}</h3>
 
-      <div className="stat">
-        <small>تغییر قیمت ۲۴ ساعته</small>
-        <b>
-          {picked.price_change_percentage_24h == null
-            ? '—'
-            : `${Number(picked.price_change_percentage_24h).toFixed(2)}%`}
-        </b>
-      </div>
+              <p>
+                نماد: {picked.symbol?.toUpperCase() || '—'} |
+                منبع اطلاعات: {picked.dataSource || picked.source || '—'}
+              </p>
 
-      <div className="stat">
-        <small>رتبه بازار</small>
-        <b>{picked.market_cap_rank ?? '—'}</b>
-      </div>
+              <div className="stats">
+                {[
+                  ['قیمت فعلی', picked.current_price, true],
+                  ['بالاترین قیمت ۲۴ ساعت', picked.high_24h, true],
+                  ['پایین‌ترین قیمت ۲۴ ساعت', picked.low_24h, true],
+                  ['ارزش بازار', picked.market_cap, true],
+                  ['حجم معاملات ۲۴ ساعت', picked.total_volume, true],
+                  ['ارزش رقیق‌شده', picked.fully_diluted_valuation, true],
+                  ['عرضه در گردش', picked.circulating_supply, false],
+                  ['عرضه کل', picked.total_supply, false],
+                  ['حداکثر عرضه', picked.max_supply, false],
+                  ['بالاترین قیمت تاریخی', picked.ath, true],
+                  ['پایین‌ترین قیمت تاریخی', picked.atl, true],
+                  ['نقدینگی', picked.liquidity, true],
+                ].map(([label, value, isPrice]) => (
+                  <div className="stat" key={label}>
+                    <small>{label}</small>
+                    <b>
+                      {value == null
+                        ? '—'
+                        : isPrice
+                          ? `$${Number(value).toLocaleString('en-US', {
+                              maximumSignificantDigits: 8,
+                            })}`
+                          : Number(value).toLocaleString('en-US', {
+                              maximumSignificantDigits: 8,
+                            })}
+                    </b>
+                  </div>
+                ))}
 
-      <div className="stat">
-        <small>شبکه</small>
-        <b>{picked.network || '—'}</b>
-      </div>
-    </div>
+                <div className="stat">
+                  <small>تغییر قیمت ۲۴ ساعته</small>
+                  <b>
+                    {picked.price_change_percentage_24h == null
+                      ? '—'
+                      : `${Number(picked.price_change_percentage_24h).toFixed(2)}%`}
+                  </b>
+                </div>
 
-    {picked.tokenAddress && (
-      <p>آدرس قرارداد: {picked.tokenAddress}</p>
-    )}
+                <div className="stat">
+                  <small>رتبه بازار</small>
+                  <b>{picked.market_cap_rank ?? '—'}</b>
+                </div>
 
-    {picked.explorerUrl && (
-      <p>
-        <a href={picked.explorerUrl} target="_blank" rel="noreferrer">
-          مشاهده در کاوشگر بلاک‌چین
-        </a>
-      </p>
-    )}
+                <div className="stat">
+                  <small>شبکه</small>
+                  <b>{picked.network || '—'}</b>
+                </div>
+              </div>
 
-    {picked.dexUrl && (
-      <p>
-        <a href={picked.dexUrl} target="_blank" rel="noreferrer">
-          مشاهده جفت معاملاتی
-        </a>
-      </p>
-    )}
+              {picked.tokenAddress && (
+                <p>آدرس قرارداد: {picked.tokenAddress}</p>
+              )}
 
-    {picked.homepage && (
-      <p>
-        <a href={picked.homepage} target="_blank" rel="noreferrer">
-          وب‌سایت رسمی
-        </a>
-      </p>
-    )}
+              {picked.explorerUrl && (
+                <p>
+                  <a href={picked.explorerUrl} target="_blank" rel="noreferrer">
+                    مشاهده در کاوشگر بلاک‌چین
+                  </a>
+                </p>
+              )}
 
-    <p className="muted">
-      اطلاعات موجود بر اساس داده‌های منبع نمایش داده می‌شود و توصیه خرید یا فروش نیست.
-    </p>
+              {picked.dexUrl && (
+                <p>
+                  <a href={picked.dexUrl} target="_blank" rel="noreferrer">
+                    مشاهده جفت معاملاتی
+                  </a>
+                </p>
+              )}
 
-    <button onClick={() => setPicked(null)}>
-      بستن جزئیات
-    </button>
-  </div>
-)}
+              {picked.homepage && (
+                <p>
+                  <a href={picked.homepage} target="_blank" rel="noreferrer">
+                    وب‌سایت رسمی
+                  </a>
+                </p>
+              )}
 
+              <p className="muted">
+                اطلاعات موجود بر اساس داده‌های منبع نمایش داده می‌شود و توصیه خرید یا فروش نیست.
+              </p>
+
+              <button onClick={() => setPicked(null)}>
+                بستن جزئیات
+              </button>
+            </div>
+          )}
 
           <div className="table-wrap">
             <table>
@@ -708,58 +800,85 @@ account: selectedAddress,
               </thead>
 
               <tbody>
-  {shown.map((coin, index) => (
-    <tr key={coin.id}>
-      <td>{index + 1}</td>
-      <td>
-        <button
-          className="coin-name"
-          onClick={() => selectAsset(coin)}
-        >
-          {coin.name} ({coin.symbol?.toUpperCase()})
-        </button>
-      </td>
-      <td>
-        ${Number(coin.current_price || 0).toLocaleString('en-US', {
-          maximumSignificantDigits: 8
-        })}
-      </td>
-      <td>
-        {coin.price_change_percentage_24h == null
-          ? '—'
-          : `${Number(coin.price_change_percentage_24h).toFixed(2)}%`}
-      </td>
-      <td>
-        {coin.market_cap == null
-          ? '—'
-          : `$${Number(coin.market_cap).toLocaleString()}`}
-      </td>
-      <td>
-        <button
-          onClick={() =>
-            setFavorites((old) =>
-              old.includes(coin.id)
-                ? old.filter((id) => id !== coin.id)
-                : [...old, coin.id]
-            )
-          }
-        >
-          {favorites.includes(coin.id) ? '★' : '☆'}
-        </button>
-      </td>
-    </tr>
-  ))}
-</tbody>
+                {shown.map((coin, index) => (
+                  <tr key={coin.id}>
+                    <td>{index + 1}</td>
+
+                    <td>
+                      <button
+                        className="coin-name"
+                        onClick={() => selectAsset(coin)}
+                      >
+                        {coin.name} ({coin.symbol?.toUpperCase()})
+                      </button>
+                    </td>
+
+                    <td>
+                      ${Number(coin.current_price || 0).toLocaleString('en-US', {
+                        maximumSignificantDigits: 8,
+                      })}
+                    </td>
+
+                    <td>
+                      {coin.price_change_percentage_24h == null
+                        ? '—'
+                        : `${Number(coin.price_change_percentage_24h).toFixed(2)}%`}
+                    </td>
+
+                    <td>
+                      {coin.market_cap == null
+                        ? '—'
+                        : `$${Number(coin.market_cap).toLocaleString()}`}
+                    </td>
+
+                    <td>
+                      <button
+                        onClick={() =>
+                          setFavorites((old) =>
+                            old.includes(coin.id)
+                              ? old.filter((id) => id !== coin.id)
+                              : [...old, coin.id]
+                          )
+                        }
+                      >
+                        {favorites.includes(coin.id) ? '★' : '☆'}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
             </table>
           </div>
 
-          {loading && <p className="muted">{t.loading}</p>}
-          {marketError && <p className="notice">{marketError}</p>}
+          {loading && (
+            <p className="muted">{t.loading}</p>
+          )}
+
+          {marketError && (
+            <p className="notice">{marketError}</p>
+          )}
+
           {!loading && shown.length === 0 && (
             <p className="muted">{t.noResults}</p>
           )}
+
+          {!search.trim() && (
+            <div className="load-more">
+              <button
+                onClick={loadMoreMarket}
+                disabled={loadingMore || !hasMore}
+              >
+                {loadingMore
+                  ? 'در حال دریافت...'
+                  : hasMore
+                    ? 'نمایش ارزهای بیشتر'
+                    : 'ارز بیشتری موجود نیست'}
+              </button>
+            </div>
+          )}
         </Panel>
       )}
+
       {tab === 'favorites' && (
         <Panel title={t.favorites}>
           {coins
@@ -773,7 +892,9 @@ account: selectedAddress,
             ))}
 
           {favorites.length === 0 && (
-            <p className="muted">هنوز ارزی به علاقه‌مندی‌ها اضافه نشده است.</p>
+            <p className="muted">
+              هنوز ارزی به علاقه‌مندی‌ها اضافه نشده است.
+            </p>
           )}
         </Panel>
       )}
@@ -789,7 +910,6 @@ account: selectedAddress,
       )}
 
       {tab === 'alerts' && (
-      
         <Panel title={t.alerts}>
           <select
             value={alertCoin}
@@ -845,6 +965,7 @@ account: selectedAddress,
                       setAlerts((old) =>
                         old.filter((item) => item.id !== alert.id)
                       );
+
                       setTriggeredAlerts((old) =>
                         old.filter((id) => id !== alert.id)
                       );
@@ -859,30 +980,37 @@ account: selectedAddress,
 
           <p className="muted">{t.alertNote}</p>
         </Panel>
-      )}      {tab === 'premium' && (
+      )}
+
+      {tab === 'premium' && (
         <Panel title={t.premium}>
           <h3>امکانات ویژه کاوشگر ارز دیجیتال</h3>
           <p>امکانات پیشرفته برای بررسی بازار و مدیریت ارزها.</p>
+
           <ul>
             <li>هشدارهای پیشرفته قیمت</li>
             <li>تحلیل پیشرفته سبد ارزها</li>
             <li>ابزارهای بیشتر بررسی بازار</li>
             <li>نمایش بدون تبلیغات</li>
           </ul>
+
           <p className="notice">
             این امکانات هنوز فعال نشده‌اند. فعلاً هیچ اشتراک یا پرداختی وجود ندارد و هیچ پولی از کاربران گرفته نمی‌شود.
           </p>
         </Panel>
       )}
+
       {tab === 'assistant' && (
         <Panel title={t.assistant}>
           <h3>دستیار هوشمند کاوشگر</h3>
           <p>سوالت را درباره ارزهای دیجیتال بنویس.</p>
+
           <p className="notice">
             این نسخه آزمایشی است و هنوز به هوش مصنوعی واقعی وصل نشده است.
           </p>
         </Panel>
       )}
+
       {tab === 'wallet' && (
         <Panel title={t.wallet}>
           {!isConnected ? (
@@ -908,13 +1036,13 @@ account: selectedAddress,
               </div>
             </>
           )}
-          
 
-      <MultiWallet
-  connectedAddress={address}
-  activeAddress={selectedAddress}
-  onSelect={(nextAddress) => setActiveAddress(nextAddress)}
-/>    
+          <MultiWallet
+            connectedAddress={address}
+            activeAddress={selectedAddress}
+            onSelect={(nextAddress) => setActiveAddress(nextAddress)}
+          />
+
           <div className="notice">{t.safe}</div>
         </Panel>
       )}
@@ -959,8 +1087,10 @@ account: selectedAddress,
             <Row label="Read enabled" value={enabled ? 'Yes' : 'No'} />
             <Row label="Owner loading" value={owner.isLoading ? 'Yes' : 'No'} />
             <Row label="Owner error" value={owner.isError ? 'Yes' : 'No'} />
+
             <p className="muted">پیام خطا:</p>
             <pre className="diagnostic">{ownerError}</pre>
+
             <p className="muted">داده خام برگشتی از قرارداد:</p>
             <pre className="diagnostic">{ownerDataText}</pre>
           </Panel>
@@ -983,22 +1113,23 @@ account: selectedAddress,
               ))}
             </div>
           </Panel>
-<SmartGlobalActions
-  address={selectedAddress}
-  connectedAddress={address}
-  isConnected={isConnected}
-  chainId={chainId}
-  enabled={enabled}
-  accountId={accountId}
-  ownerData={owner.data}
-  giftData={gift.data}
-  pointsData={points.data}
-  bankBalance={bankUSD.data}
-  giftListSize={size.data}
-  payStatusData={status.data}
-  hoursData={hours.data}
-  modes={modes}
-/>
+
+          <SmartGlobalActions
+            address={selectedAddress}
+            connectedAddress={address}
+            isConnected={isConnected}
+            chainId={chainId}
+            enabled={enabled}
+            accountId={accountId}
+            ownerData={owner.data}
+            giftData={gift.data}
+            pointsData={points.data}
+            bankBalance={bankUSD.data}
+            giftListSize={size.data}
+            payStatusData={status.data}
+            hoursData={hours.data}
+            modes={modes}
+          />
 
           <Panel title={t.pay}>
             <div className="stats">
@@ -1022,6 +1153,7 @@ account: selectedAddress,
             ].map(([key, label]) => (
               <div className="mode" key={key}>
                 <b>{label}</b>
+
                 <div className="modes">
                   {['OFF', 'MANUAL', 'AUTO'].map((mode) => (
                     <button
