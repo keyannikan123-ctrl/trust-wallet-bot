@@ -1,6 +1,7 @@
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  useBlock,
   useSimulateContract,
   useWriteContract,
   useWaitForTransactionReceipt,
@@ -40,6 +41,7 @@ function ActionPanel({
 }) {
   const [checking, setChecking] = useState(false);
   const [txHash, setTxHash] = useState(undefined);
+  const [verifiedDataUpdatedAt, setVerifiedDataUpdatedAt] = useState(0);
 
   const {
     writeContractAsync,
@@ -55,22 +57,62 @@ function ActionPanel({
     },
   });
 
+  // اگر داده شبیه‌سازی تغییر کند، تأیید قبلی دیگر معتبر نیست.
+  useEffect(() => {
+    if (
+      verifiedDataUpdatedAt &&
+      simulation.dataUpdatedAt !== verifiedDataUpdatedAt
+    ) {
+      setVerifiedDataUpdatedAt(0);
+    }
+  }, [simulation.dataUpdatedAt, verifiedDataUpdatedAt]);
+
   async function checkAgain() {
-    if (!simulation.refetch || checking) return;
+    if (!simulation.refetch || checking || simulation.isFetching) return;
 
     try {
       setChecking(true);
-      await simulation.refetch();
+      setVerifiedDataUpdatedAt(0);
+
+      const result = await simulation.refetch();
+
+      if (
+        result.data?.request &&
+        !result.isError &&
+        result.dataUpdatedAt
+      ) {
+        setVerifiedDataUpdatedAt(result.dataUpdatedAt);
+      }
+    } catch {
+      setVerifiedDataUpdatedAt(0);
     } finally {
       setChecking(false);
     }
   }
 
+  const simulationAvailable = Boolean(
+    simulation.data?.request &&
+    !simulation.isError &&
+    !simulation.isFetching &&
+    !simulation.isPending
+  );
+
+  const manuallyVerified = Boolean(
+    verifiedDataUpdatedAt &&
+    verifiedDataUpdatedAt === simulation.dataUpdatedAt
+  );
+
+  const simulationReady = simulationAvailable && manuallyVerified;
+  const busy = checking || simulation.isFetching || isSending;
+
   async function sendTransaction() {
     if (
       !canSend ||
       mode !== 'MANUAL' ||
+      !simulationReady ||
       !simulation.data?.request ||
+      simulation.isError ||
+      simulation.isFetching ||
       gateOk !== true ||
       isSending
     ) {
@@ -79,18 +121,17 @@ function ActionPanel({
 
     try {
       setTxHash(undefined);
+
       const hash = await writeContractAsync({
         ...simulation.data.request,
         chainId: CHAIN_ID,
       });
+
       setTxHash(hash);
-    } catch (error) {
-      // Wagmi displays the wallet or transaction error below.
+    } catch {
+      // خطای ارسال در بخش sendError نمایش داده می‌شود.
     }
   }
-
-  const simulationReady = Boolean(simulation.data?.request);
-  const busy = checking || simulation.isFetching || isSending;
 
   return (
     <div
@@ -103,14 +144,13 @@ function ActionPanel({
     >
       <h4>{title}</h4>
       <p>{description}</p>
+
       <p>
         حالت فعلی: <b>{mode}</b>
       </p>
 
       {mode === 'OFF' ? (
-        <p className="muted">
-          این عملیات خاموش است.
-        </p>
+        <p className="muted">این عملیات خاموش است.</p>
       ) : (
         <>
           {simulation.isFetching || simulation.isPending ? (
@@ -122,17 +162,21 @@ function ActionPanel({
               <b>بررسی قرارداد موفق نبود.</b>
               <p>{errorText(simulation.error)}</p>
             </div>
-          ) : simulationReady ? (
+          ) : simulationAvailable ? (
             <div className="notice">
-              <b>شبیه‌سازی موفق بود.</b>
+              <b>شبیه‌سازی قرارداد موفق بود.</b>
               <p>
-                این نتیجه فقط بررسی اولیه است و تضمین‌کنندهٔ موفقیت
-                تراکنش یا دریافت پاداش نیست.
+                این نتیجه تضمین‌کننده پرداخت یا موفقیت تراکنش نیست.
               </p>
+              {mode === 'MANUAL' && !manuallyVerified && (
+                <p>
+                  برای فعال‌شدن ارسال، دکمه بررسی دوباره شرایط را بزن.
+                </p>
+              )}
             </div>
           ) : (
             <p className="muted">
-              هنوز نتیجهٔ قابل تأییدی دریافت نشده است.
+              هنوز نتیجه قابل تأییدی دریافت نشده است.
             </p>
           )}
 
@@ -147,7 +191,7 @@ function ActionPanel({
                 disabled={busy}
                 onClick={checkAgain}
               >
-                {checking || simulation.isFetching
+                {busy
                   ? 'در حال بررسی...'
                   : 'بررسی دوباره شرایط'}
               </button>
@@ -173,7 +217,7 @@ function ActionPanel({
           {mode === 'AUTO' && (
             <p className="muted">
               بررسی خودکار هر ۳۰ ثانیه انجام می‌شود.
-              در این حالت هیچ تراکنشی ارسال نمی‌شود.
+              در حالت AUTO هیچ تراکنزی ارسال نمی‌شود.
             </p>
           )}
         </>
@@ -190,12 +234,21 @@ function ActionPanel({
           <b>تراکنش به کیف پول فرستاده شد.</b>
           <p>هش تراکنش:</p>
           <code>{txHash}</code>
+
           {receipt.isLoading && (
             <p>در انتظار تأیید شبکه...</p>
           )}
-          {receipt.isSuccess && (
-            <p>تراکنش در شبکه تأیید شد.</p>
-          )}
+
+          {receipt.isSuccess &&
+            receipt.data?.status === 'success' && (
+              <p>تراکنش با موفقیت در شبکه تأیید شد.</p>
+            )}
+
+          {receipt.isSuccess &&
+            receipt.data?.status === 'reverted' && (
+              <p>تراکنش در شبکه ناموفق شد و برگشت خورد.</p>
+            )}
+
           {receipt.isError && (
             <p>دریافت رسید تراکنش با خطا روبه‌رو شد.</p>
           )}
@@ -217,8 +270,45 @@ export default function SmartGlobalActions({
   pointsData,
   bankBalance,
   giftListSize,
+  payStatusData,
+  hoursData,
   modes,
 }) {
+  const [clockTick, setClockTick] = useState(Date.now());
+
+  // زمان آخرین بلاک BNB Smart Chain
+  const block = useBlock({
+    chainId: CHAIN_ID,
+    query: {
+      refetchInterval: 12000,
+      retry: 1,
+    },
+  });
+
+  // فقط برای به‌روزرسانی نمایش ساعت؛ زمان مجاز تراکنش از قرارداد می‌آید.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setClockTick(Date.now());
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, []);
+
+  const blockUpdatedAt = Number(block.dataUpdatedAt || 0);
+
+  const blockchainTimeMs = block.data?.timestamp && blockUpdatedAt
+    ? Number(block.data.timestamp) * 1000 +
+      Math.max(0, clockTick - blockUpdatedAt)
+    : null;
+
+  const utcTime = blockchainTimeMs
+    ? new Date(blockchainTimeMs).toISOString().slice(11, 19)
+    : 'در حال دریافت...';
+
+  const blockUtc = blockchainTimeMs
+    ? new Date(blockchainTimeMs).toISOString().replace('T', ' ').slice(0, 19) + ' UTC'
+    : 'هنوز دریافت نشده';
+
   const id = Number(accountId || 0);
   const connected = Boolean(enabled && address);
 
@@ -229,9 +319,11 @@ export default function SmartGlobalActions({
   const totalLeft = toBigInt(
     ownerData?.Total_Left ?? ownerData?.[1]
   );
+
   const totalRight = toBigInt(
     ownerData?.Total_Right ?? ownerData?.[2]
   );
+
   const points = toBigInt(pointsData);
 
   const giftReceived =
@@ -249,15 +341,16 @@ export default function SmartGlobalActions({
   const hoursSinceBuy =
     giftData?.Hours_Passed_Since_Last_Buy ?? giftData?.[5];
 
-  const sameWallet =
-    Boolean(
-      connectedAddress &&
-      address &&
-      connectedAddress.toLowerCase() === address.toLowerCase()
-    );
+  const sameWallet = Boolean(
+    connectedAddress &&
+    address &&
+    connectedAddress.toLowerCase() === address.toLowerCase()
+  );
 
   const correctNetwork = Number(chainId) === CHAIN_ID;
-  const canSend = Boolean(isConnected && sameWallet && correctNetwork);
+  const canSend = Boolean(
+    isConnected && sameWallet && correctNetwork
+  );
 
   const giftDataReady =
     totalLeft !== null &&
@@ -323,12 +416,20 @@ export default function SmartGlobalActions({
 
   const numberText = (value) => {
     if (value === undefined || value === null) return '—';
+
     try {
       return BigInt(value).toString();
     } catch {
       return String(value);
     }
   };
+
+  const payGateOk = payStatusData === true;
+
+  const payGateMessage =
+    payStatusData === false
+      ? 'این آدرس در قرارداد Pay واجد وضعیت ثبت‌شده نیست؛ ارسال غیرفعال است.'
+      : 'وضعیت حساب Pay هنوز از قرارداد دریافت نشده است؛ تا دریافت پاسخ، ارسال غیرفعال می‌ماند.';
 
   return (
     <section
@@ -340,6 +441,22 @@ export default function SmartGlobalActions({
       }}
     >
       <h3>بررسی و اجرای عملیات SmartGlobal</h3>
+
+      <div className="notice">
+        <b>ساعت جهانی و زمان بلاک‌چین</b>
+        <p dir="ltr">
+          UTC: {utcTime}
+        </p>
+        <p dir="ltr">
+          آخرین زمان بلاک BNB: {blockUtc}
+        </p>
+        {block.isError && (
+          <p>دریافت زمان بلاک‌چین با خطا روبه‌رو شد.</p>
+        )}
+        <p>
+          ساعت UTC برای نمایش است؛ شرایط واقعی ارسال را قرارداد تعیین می‌کند.
+        </p>
+      </div>
 
       <p>
         هر عملیات جداگانه بررسی می‌شود. ارسال فقط با تأیید
@@ -365,42 +482,68 @@ export default function SmartGlobalActions({
           <small>SmartGlobal ID</small>
           <b>{id || '—'}</b>
         </div>
+
+        <div className="stat">
+          <small>وضعیت حساب Pay</small>
+          <b>
+            {payStatusData === true
+              ? 'فعال'
+              : payStatusData === false
+                ? 'غیرفعال'
+                : 'در حال دریافت'}
+          </b>
+        </div>
+
+        <div className="stat">
+          <small>ساعت سپری‌شده از Reward</small>
+          <b>{numberText(hoursData)}</b>
+        </div>
+
         <div className="stat">
           <small>مجموع امتیاز Pay</small>
           <b>{numberText(pointsData)}</b>
         </div>
+
         <div className="stat">
           <small>چپ کل</small>
           <b>{numberText(totalLeft)}</b>
         </div>
+
         <div className="stat">
           <small>راست کل</small>
           <b>{numberText(totalRight)}</b>
         </div>
+
         <div className="stat">
           <small>Gift دریافتی USDT</small>
           <b>{tok(giftReceived)}</b>
         </div>
+
         <div className="stat">
           <small>روز از آخرین Gift</small>
           <b>{numberText(daysSinceGift)}</b>
         </div>
+
         <div className="stat">
           <small>Caller Reward USDT</small>
           <b>{tok(callerReward)}</b>
         </div>
+
         <div className="stat">
           <small>ساعت از آخرین Caller</small>
           <b>{numberText(hoursSinceCaller)}</b>
         </div>
+
         <div className="stat">
           <small>ساعت از آخرین خرید</small>
           <b>{numberText(hoursSinceBuy)}</b>
         </div>
+
         <div className="stat">
           <small>موجودی بانک USDT</small>
           <b>{tok(bankBalance)}</b>
         </div>
+
         <div className="stat">
           <small>اندازه فهرست Gift</small>
           <b>{numberText(giftListSize)}</b>
@@ -418,7 +561,7 @@ export default function SmartGlobalActions({
         gateMessage={
           !giftDataReady
             ? 'اطلاعات شاخه‌ها یا امتیاز هنوز کامل دریافت نشده است؛ ارسال غیرفعال است.'
-            : 'شرط شاخه‌ها یا امتیاز Gift برقرار نیست. طبق شرط برنامه، باید یکی از شاخه‌ها خالی، مجموع اعضا حداکثر ۹ و امتیاز صفر باشد.'
+            : 'شرط شاخه‌ها یا امتیاز Gift برقرار نیست. طبق کنترل فعلی برنامه، باید یکی از شاخه‌ها خالی، مجموع اعضا حداکثر ۹ و امتیاز صفر باشد.'
         }
         description="بررسی و ثبت‌نام Gift در قرارداد SmartGlobalBank."
       />
@@ -428,7 +571,7 @@ export default function SmartGlobalActions({
         mode={distributeMode}
         simulation={distributeSimulation}
         canSend={canSend}
-        description="بررسی و اجرای تابع distributeBank در قرارداد SmartGlobalBank."
+        description="شرایط distributeBank مستقیماً از قرارداد شبیه‌سازی می‌شود. زمان مجاز نهایی را خود قرارداد تعیین می‌کند."
       />
 
       <ActionPanel
@@ -436,22 +579,32 @@ export default function SmartGlobalActions({
         mode={payMode}
         simulation={paySimulation}
         canSend={canSend}
-        description="بررسی و اجرای تابع payReward در قرارداد SmartGlobalPay."
+        gateOk={payGateOk}
+        gateMessage={payGateMessage}
+        description="وضعیت حساب و تابع payReward در قرارداد SmartGlobalPay بررسی می‌شود."
       />
 
       <hr />
 
       <div className="notice">
         <b>نکات مهم</b>
+
         <p>
-          حالت AUTO فقط بررسی می‌کند و هرگز تراکنش نمی‌فرستد.
+          حالت AUTO فقط بررسی می‌کند و هیچ تراکنزی ارسال نمی‌کند.
           هر تراکنش ممکن است کارمزد BNB داشته باشد.
         </p>
+
         <p>
           شرط شاخه‌های Gift در این قسمت فقط کنترل برنامه است؛
-          قرارداد مستقرشده را تغییر نمی‌دهد. شبیه‌سازی موفق نیز
-          تضمین پرداخت یا موفقیت نهایی نیست.
+          قرارداد مستقرشده را تغییر نمی‌دهد.
+          شبیه‌سازی موفق نیز تضمین پرداخت یا موفقیت نهایی نیست.
         </p>
+
+        <p>
+          زمان دقیق آخرین Distribute در ABI فعلی به‌صورت یک تابع
+          خواندنی موجود نیست؛ به همین دلیل شمارش معکوس ساختگی نمایش داده نمی‌شود.
+        </p>
+
         <p>
           پیش از تأیید، نام تابع، آدرس قرارداد و جزئیات تراکنش
           را در کیف پول خودت بررسی کن.
