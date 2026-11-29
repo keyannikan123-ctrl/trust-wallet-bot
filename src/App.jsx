@@ -995,6 +995,8 @@ account: selectedAddress,
   pointsData={points.data}
   bankBalance={bankUSD.data}
   giftListSize={size.data}
+  payStatusData={status.data}
+  hoursData={hours.data}
   modes={modes}
 />
 
