@@ -1,0 +1,20 @@
+
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#173b5d"/>
+      <stop offset="100%" stop-color="#081321"/>
+    </linearGradient>
+    <linearGradient id="orbit" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#72f0d9"/>
+      <stop offset="100%" stop-color="#398cf5"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <circle cx="256" cy="256" r="158" fill="none" stroke="#315675" stroke-width="3"/>
+  <ellipse cx="256" cy="256" rx="190" ry="78" fill="none" stroke="url(#orbit)" stroke-width="15" transform="rotate(-35 256 256)"/>
+  <circle cx="256" cy="256" r="105" fill="#102a43" stroke="#65dfd2" stroke-width="9"/>
+  <path d="M256 169 L329 310 H295 L256 233 L217 310 H183 Z" fill="url(#orbit)"/>
+  <circle cx="390" cy="139" r="17" fill="#72f0d9"/>
+  <circle cx="118" cy="373" r="11" fill="#398cf5"/>
+</svg>
