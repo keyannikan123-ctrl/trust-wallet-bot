@@ -879,8 +879,16 @@ export default function App() {
           )}
         </Panel>
       )}
-{tab === 'market' && (
+
+   {tab === 'market' && (
   <MarketWorkspace
+    coins={coins}
+    loading={loading}
+    loadingMore={loadingMore}
+    hasMore={hasMore}
+    marketError={marketError}
+    onRefresh={() => loadMarket(true)}
+    onLoadMore={loadMoreMarket}
     favorites={favorites}
     onToggleFavorite={(id) =>
       setFavorites((old) =>
@@ -896,6 +904,7 @@ export default function App() {
     }}
   />
 )}
+
       {tab === 'favorites' && (
         <Panel title={t.favorites}>
           {coins
