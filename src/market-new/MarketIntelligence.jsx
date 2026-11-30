@@ -13,10 +13,11 @@ const BSC_RPC = 'https://bsc-dataseed.binance.org/';
 function money(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return '—';
+
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: 'USD',
-    maximumFractionDigits: n < 1 ? 6 : 2,
+    maximumFractionDigits: n < 1 ? 8 : 2,
   }).format(n);
 }
 
@@ -29,29 +30,68 @@ function shortDate(timestamp) {
   });
 }
 
+async function rpcRequest(method, params = []) {
+  const response = await fetch(BSC_RPC, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method,
+      params,
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error('BSC RPC unavailable');
+  }
+
+  const data = await response.json();
+
+  if (data.error || data.result === undefined) {
+    throw new Error('Invalid RPC response');
+  }
+
+  return data.result;
+}
+
 function PriceChart({ coin }) {
   const [days, setDays] = useState('1');
   const [points, setPoints] = useState([]);
   const [status, setStatus] = useState('idle');
 
+  const coinId = coin?.coinId || (
+    coin?.source === 'coingecko' || coin?.source === 'coincap'
+      ? coin?.id
+      : ''
+  );
+
+  const coinSource = coin?.source || '';
+
   useEffect(() => {
-    if (!coin?.id || coin.source === 'dexscreener') {
-      setPoints([]);
+    let active = true;
+
+    setPoints([]);
+
+    if (!coin || !coinId || coinSource === 'dexscreener') {
       setStatus('unsupported');
-      return undefined;
+      return () => {
+        active = false;
+      };
     }
 
-    let active = true;
     setStatus('loading');
 
     const url =
       `https://api.coingecko.com/api/v3/coins/` +
-      `${encodeURIComponent(coin.id)}/market_chart` +
+      `${encodeURIComponent(coinId)}/market_chart` +
       `?vs_currency=usd&days=${days}`;
 
     fetch(url)
       .then((response) => {
-        if (!response.ok) throw new Error('Chart unavailable');
+        if (!response.ok) {
+          throw new Error('Chart unavailable');
+        }
         return response.json();
       })
       .then((data) => {
@@ -61,27 +101,31 @@ function PriceChart({ coin }) {
           ? data.prices
           : [];
 
-        setPoints(rows.filter((row) =>
+        const validRows = rows.filter((row) =>
           Array.isArray(row) &&
           Number.isFinite(Number(row[0])) &&
           Number.isFinite(Number(row[1]))
-        ));
+        );
 
-        setStatus(rows.length ? 'ready' : 'empty');
+        setPoints(validRows);
+        setStatus(validRows.length >= 2 ? 'ready' : 'empty');
       })
       .catch(() => {
-        if (active) setStatus('error');
+        if (active) {
+          setPoints([]);
+          setStatus('error');
+        }
       });
 
     return () => {
       active = false;
     };
-  }, [coin?.id, coin?.source, days]);
+  }, [coinId, coinSource, days]);
 
   const chart = useMemo(() => {
     if (points.length < 2) return null;
 
-    const values = points.map((p) => Number(p[1]));
+    const values = points.map((point) => Number(point[1]));
     const min = Math.min(...values);
     const max = Math.max(...values);
     const range = max - min || 1;
@@ -89,7 +133,7 @@ function PriceChart({ coin }) {
     const width = 720;
     const height = 220;
 
-    const coords = values.map((value, index) => ({
+    const coordinates = values.map((value, index) => ({
       x: (index / (values.length - 1)) * width,
       y: height - ((value - min) / range) * (height - 24) - 12,
     }));
@@ -99,9 +143,11 @@ function PriceChart({ coin }) {
       max,
       first: values[0],
       last: values[values.length - 1],
-      path: coords.map((p, i) =>
-        `${i ? 'L' : 'M'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`
-      ).join(' '),
+      path: coordinates
+        .map((point, index) =>
+          `${index ? 'L' : 'M'} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`
+        )
+        .join(' '),
     };
   }, [points]);
 
@@ -110,7 +156,11 @@ function PriceChart({ coin }) {
       <div className="mi-head">
         <div>
           <h3>نمودار و عملکرد قیمت</h3>
-          <p>{coin?.name || ''} · منبع: CoinGecko</p>
+          <p>
+            {coin?.name || 'ارز انتخاب‌شده'}
+            {' · '}
+            منبع تاریخچه: CoinGecko
+          </p>
         </div>
 
         <select
@@ -127,23 +177,29 @@ function PriceChart({ coin }) {
       </div>
 
       {status === 'loading' && (
-        <p className="mi-note">در حال دریافت تاریخچه قیمت...</p>
+        <p className="mi-note">
+          در حال دریافت تاریخچه قیمت {coin?.name || 'ارز'}...
+        </p>
       )}
 
       {status === 'unsupported' && (
         <p className="mi-note">
-          برای این توکن، تاریخچه قیمت از منبع فعلی موجود نیست.
+          برای این دارایی تاریخچه معتبر از CoinGecko موجود نیست.
+          توکن‌های DexScreener فعلاً نمودار تاریخی جداگانه ندارند.
         </p>
       )}
 
       {status === 'error' && (
         <p className="mi-note mi-error">
           دریافت نمودار ناموفق بود؛ ممکن است منبع محدودیت درخواست داشته باشد.
+          بعداً دوباره تلاش کنید.
         </p>
       )}
 
       {status === 'empty' && (
-        <p className="mi-note">داده تاریخی برای این دوره موجود نیست.</p>
+        <p className="mi-note">
+          داده تاریخی کافی برای این دوره موجود نیست.
+        </p>
       )}
 
       {chart && (
@@ -152,21 +208,40 @@ function PriceChart({ coin }) {
             <span>کمترین: <b>{money(chart.min)}</b></span>
             <span>بیشترین: <b>{money(chart.max)}</b></span>
             <span>ابتدا: <b>{money(chart.first)}</b></span>
-            <span>اکنون: <b>{money(chart.last)}</b></span>
+            <span>آخرین داده: <b>{money(chart.last)}</b></span>
           </div>
 
           <div className="mi-chart">
             <svg
               viewBox="0 0 720 220"
               role="img"
-              aria-label="نمودار تاریخی قیمت"
+              aria-label={`نمودار تاریخی ${coin?.name || 'ارز انتخاب‌شده'}`}
             >
-              <line x1="0" y1="55" x2="720" y2="55"
-                stroke="#33445c" strokeWidth="1" />
-              <line x1="0" y1="110" x2="720" y2="110"
-                stroke="#33445c" strokeWidth="1" />
-              <line x1="0" y1="165" x2="720" y2="165"
-                stroke="#33445c" strokeWidth="1" />
+              <line
+                x1="0"
+                y1="55"
+                x2="720"
+                y2="55"
+                stroke="#33445c"
+                strokeWidth="1"
+              />
+              <line
+                x1="0"
+                y1="110"
+                x2="720"
+                y2="110"
+                stroke="#33445c"
+                strokeWidth="1"
+              />
+              <line
+                x1="0"
+                y1="165"
+                x2="720"
+                y2="165"
+                stroke="#33445c"
+                strokeWidth="1"
+              />
+
               <path
                 d={chart.path}
                 fill="none"
@@ -179,7 +254,7 @@ function PriceChart({ coin }) {
           </div>
 
           <p className="mi-note">
-            نمودار بر اساس قیمت‌های تاریخی است و قیمت آینده را تضمین نمی‌کند.
+            نمودار بر اساس داده‌های تاریخی منبع است و قیمت آینده را تضمین نمی‌کند.
           </p>
         </>
       )}
@@ -189,38 +264,43 @@ function PriceChart({ coin }) {
 
 function NetworkFees() {
   const [gas, setGas] = useState(null);
+  const [blockUsage, setBlockUsage] = useState(null);
   const [feeError, setFeeError] = useState('');
   const [updated, setUpdated] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
 
   async function refreshGas() {
     setFeeError('');
+    setRefreshing(true);
 
     try {
-      const response = await fetch(BSC_RPC, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'eth_gasPrice',
-          params: [],
-        }),
-      });
+      const [gasPrice, latestBlock] = await Promise.all([
+        rpcRequest('eth_gasPrice'),
+        rpcRequest('eth_getBlockByNumber', ['latest', false]),
+      ]);
 
-      if (!response.ok) throw new Error('RPC error');
-
-      const result = await response.json();
-      if (!result?.result) throw new Error('No gas data');
-
-      const wei = Number(BigInt(result.result));
+      const wei = Number(BigInt(gasPrice));
       const gwei = wei / 1e9;
 
       setGas(gwei);
+
+      const used = BigInt(latestBlock.gasUsed);
+      const limit = BigInt(latestBlock.gasLimit);
+
+      if (limit > 0n) {
+        const percentage = Number(used * 10000n / limit) / 100;
+        setBlockUsage(percentage);
+      } else {
+        setBlockUsage(null);
+      }
+
       setUpdated(new Date().toLocaleTimeString('fa-AF'));
     } catch {
       setFeeError(
-        'اطلاعات کارمزد BNB Smart Chain دریافت نشد. بعداً دوباره تلاش کن.'
+        'اطلاعات شبکه دریافت نشد. اتصال اینترنت یا RPC را بررسی کنید.'
       );
+    } finally {
+      setRefreshing(false);
     }
   }
 
@@ -230,6 +310,14 @@ function NetworkFees() {
 
   const transferFee =
     gas === null ? null : (21000 * gas) / 1e9;
+
+  let congestionLabel = 'نامشخص';
+
+  if (blockUsage !== null) {
+    if (blockUsage < 40) congestionLabel = 'مصرف پایین بلاک';
+    else if (blockUsage < 75) congestionLabel = 'مصرف متوسط بلاک';
+    else congestionLabel = 'مصرف بالای بلاک';
+  }
 
   return (
     <section className="mi-card">
@@ -243,8 +331,9 @@ function NetworkFees() {
           type="button"
           className="mi-button"
           onClick={refreshGas}
+          disabled={refreshing}
         >
-          تازه‌سازی
+          {refreshing ? 'در حال بررسی...' : 'تازه‌سازی'}
         </button>
       </div>
 
@@ -268,15 +357,29 @@ function NetworkFees() {
         </div>
 
         <div>
+          <span>مصرف گاز آخرین بلاک</span>
+          <b>
+            {blockUsage === null
+              ? '—'
+              : `${blockUsage.toFixed(2)}٪`}
+          </b>
+        </div>
+
+        <div>
+          <span>شاخص وضعیت بلاک</span>
+          <b>{congestionLabel}</b>
+        </div>
+
+        <div>
           <span>آخرین بررسی</span>
           <b>{updated || '—'}</b>
         </div>
       </div>
 
       <p className="mi-note">
-        این تخمین فقط برای انتقال ساده ارز بومی با ۲۱٬۰۰۰ واحد گاز است.
-        کارمزد انتقال توکن و تعامل با قرارداد هوشمند متفاوت است.
-        شلوغی شبکه را نمی‌توان فقط از روی قیمت گاز قطعی تعیین کرد.
+        مصرف گاز آخرین بلاک فقط یک شاخص تقریبی از میزان استفاده همان بلاک است،
+        نه اندازه‌گیری قطعی شلوغی کل شبکه. تخمین کارمزد ۲۱٬۰۰۰ گاز فقط برای
+        انتقال ساده BNB است. انتقال توکن و اجرای قرارداد هوشمند کارمزد متفاوت دارد.
       </p>
     </section>
   );
@@ -296,7 +399,9 @@ function NewsAndCalendar() {
 
     fetch(url)
       .then((response) => {
-        if (!response.ok) throw new Error('News unavailable');
+        if (!response.ok) {
+          throw new Error('News unavailable');
+        }
         return response.json();
       })
       .then((data) => {
@@ -335,7 +440,7 @@ function NewsAndCalendar() {
 
       {newsStatus === 'error' && (
         <p className="mi-note mi-error">
-          خبرها فعلاً بارگذاری نشدند. اتصال یا محدودیت منبع را بررسی کن.
+          خبرها فعلاً بارگذاری نشدند. اتصال یا محدودیت منبع را بررسی کنید.
         </p>
       )}
 
@@ -364,7 +469,7 @@ function NewsAndCalendar() {
 
       <p className="mi-note">
         برای جلوگیری از نمایش رویدادهای ساختگی، زمان رویدادها را از
-        تقویم رسمی بررسی کن:
+        تقویم رسمی بررسی کنید:
       </p>
 
       <div className="mi-links">
