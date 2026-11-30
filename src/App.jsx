@@ -5,6 +5,7 @@ import { useBalance, useReadContract } from 'wagmi';
 
 import SmartGlobalActions from './SmartGlobalActions';
 import MultiWallet from './MultiWallet';
+import MarketWorkspace from './market-new/MarketWorkspace';
 import { CHAIN_ID, CONTRACTS } from './contracts/addresses';
 import { erc20Abi, bankAbi, payAbi } from './contracts/abi';
 import { num, usd, tok, field, pct } from './utils/format';
@@ -651,7 +652,7 @@ export default function App() {
         <span>تبلیغ واقعی هنوز وصل نشده است</span>
       </section>
 
-      {tab === 'market' && (
+      {tab === 'market-old' && (
         <Panel title={t.market}>
           <div className="search-row">
             <input
@@ -878,7 +879,23 @@ export default function App() {
           )}
         </Panel>
       )}
-
+{tab === 'market' && (
+  <MarketWorkspace
+    favorites={favorites}
+    onToggleFavorite={(id) =>
+      setFavorites((old) =>
+        old.includes(id)
+          ? old.filter((item) => item !== id)
+          : [...old, id]
+      )
+    }
+    onSetAlert={(coin) => {
+      setAlertCoin(coin.id);
+      setTab('alerts');
+      setNotice('ارز انتخاب شد؛ قیمت هدف را وارد کنید.');
+    }}
+  />
+)}
       {tab === 'favorites' && (
         <Panel title={t.favorites}>
           {coins
