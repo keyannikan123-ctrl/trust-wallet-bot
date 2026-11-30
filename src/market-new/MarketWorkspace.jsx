@@ -1,4 +1,6 @@
 
+// src/market-new/MarketWorkspace.jsx
+
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   searchMarketAssets,
@@ -38,7 +40,43 @@ function formatPercent(value) {
 }
 
 function changeClass(value) {
-  return Number(value || 0) >= 0 ? 'mn-positive' : 'mn-negative';
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+    return '';
+  }
+
+  return Number(value) >= 0 ? 'mn-positive' : 'mn-negative';
+}
+
+function getCoinKey(coin) {
+  return String(
+    coin?.source === 'dexscreener' && coin?.contractAddress
+      ? `${coin.chainId || ''}-${coin.contractAddress}`
+      : coin?.id || coin?.symbol || ''
+  ).toLowerCase();
+}
+
+function readHistory() {
+  try {
+    if (typeof window === 'undefined') return [];
+    const saved = JSON.parse(
+      localStorage.getItem('ce-market-history') || '[]'
+    );
+    return Array.isArray(saved) ? saved.slice(0, 8) : [];
+  } catch {
+    return [];
+  }
+}
+
+function readCompare() {
+  try {
+    if (typeof window === 'undefined') return [];
+    const saved = JSON.parse(
+      localStorage.getItem('ce-market-compare') || '[]'
+    );
+    return Array.isArray(saved) ? saved.slice(0, 3) : [];
+  } catch {
+    return [];
+  }
 }
 
 function MarketWorkspace({
@@ -62,6 +100,8 @@ function MarketWorkspace({
   const [searching, setSearching] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
   const [searchError, setSearchError] = useState('');
+  const [history, setHistory] = useState(readHistory);
+  const [compareCoins, setCompareCoins] = useState(readCompare);
 
   const favoriteIds = Array.isArray(favorites)
     ? favorites.map((item) =>
@@ -77,6 +117,24 @@ function MarketWorkspace({
       onToggleFavorite(coin.id);
     }
   }
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'ce-market-history',
+        JSON.stringify(history.slice(0, 8))
+      );
+    } catch {}
+  }, [history]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        'ce-market-compare',
+        JSON.stringify(compareCoins.slice(0, 3))
+      );
+    } catch {}
+  }, [compareCoins]);
 
   useEffect(() => {
     const query = search.trim();
@@ -105,7 +163,9 @@ function MarketWorkspace({
 
         if (active) {
           setSearchResults([]);
-          setSearchError('جستجو موفق نشد. اتصال اینترنت را بررسی کنید.');
+          setSearchError(
+            'جستجو موفق نشد. اتصال اینترنت را بررسی کنید.'
+          );
         }
       } finally {
         if (active) setSearching(false);
@@ -136,7 +196,6 @@ function MarketWorkspace({
       })
       .catch((error) => {
         console.warn('Detail loading failed:', error);
-
         if (active) setDetails(selectedCoin);
       })
       .finally(() => {
@@ -159,11 +218,13 @@ function MarketWorkspace({
       );
     } else if (category === 'gainers') {
       result = result.filter(
-        (coin) => Number(coin.price_change_percentage_24h || 0) > 0
+        (coin) =>
+          Number(coin.price_change_percentage_24h || 0) > 0
       );
     } else if (category === 'losers') {
       result = result.filter(
-        (coin) => Number(coin.price_change_percentage_24h || 0) < 0
+        (coin) =>
+          Number(coin.price_change_percentage_24h || 0) < 0
       );
     }
 
@@ -172,11 +233,13 @@ function MarketWorkspace({
 
   const marketStats = useMemo(() => {
     const gainers = coins.filter(
-      (coin) => Number(coin.price_change_percentage_24h || 0) > 0
+      (coin) =>
+        Number(coin.price_change_percentage_24h || 0) > 0
     ).length;
 
     const losers = coins.filter(
-      (coin) => Number(coin.price_change_percentage_24h || 0) < 0
+      (coin) =>
+        Number(coin.price_change_percentage_24h || 0) < 0
     ).length;
 
     return {
@@ -188,6 +251,13 @@ function MarketWorkspace({
 
   function selectCoin(coin) {
     setSelectedCoin(coin);
+
+    const key = getCoinKey(coin);
+
+    setHistory((old) => [
+      coin,
+      ...old.filter((item) => getCoinKey(item) !== key),
+    ].slice(0, 8));
   }
 
   function closeDetails() {
@@ -201,6 +271,38 @@ function MarketWorkspace({
     if (typeof onSetAlert === 'function') {
       onSetAlert(selectedCoin);
     }
+  }
+
+  function toggleCompare(coin) {
+    const key = getCoinKey(coin);
+
+    setCompareCoins((old) => {
+      const exists = old.some(
+        (item) => getCoinKey(item) === key
+      );
+
+      if (exists) {
+        return old.filter(
+          (item) => getCoinKey(item) !== key
+        );
+      }
+
+      if (old.length >= 3) {
+        return old;
+      }
+
+      return [...old, coin];
+    });
+  }
+
+  function clearCompare() {
+    setCompareCoins([]);
+  }
+
+  function isCompared(coin) {
+    return compareCoins.some(
+      (item) => getCoinKey(item) === getCoinKey(coin)
+    );
   }
 
   const detailCoin = details || selectedCoin;
@@ -231,12 +333,16 @@ function MarketWorkspace({
 
         <div className="mn-stat">
           <span>ارزهای صعودی</span>
-          <strong className="mn-positive">{marketStats.gainers}</strong>
+          <strong className="mn-positive">
+            {marketStats.gainers}
+          </strong>
         </div>
 
         <div className="mn-stat">
           <span>ارزهای نزولی</span>
-          <strong className="mn-negative">{marketStats.losers}</strong>
+          <strong className="mn-negative">
+            {marketStats.losers}
+          </strong>
         </div>
       </div>
 
@@ -246,7 +352,7 @@ function MarketWorkspace({
           type="search"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          placeholder="نام یا نماد ارز را جستجو کنید..."
+          placeholder="نام، نماد یا آدرس قرارداد ارز..."
         />
 
         <select
@@ -347,6 +453,7 @@ function MarketWorkspace({
                 <th>تغییر ۲۴ ساعته</th>
                 <th>ارزش بازار</th>
                 <th>حجم معاملات</th>
+                <th>مقایسه</th>
                 <th>علاقه‌مندی</th>
               </tr>
             </thead>
@@ -392,7 +499,24 @@ function MarketWorkspace({
                   <td>
                     <button
                       type="button"
-                      className={`mn-star ${isFavorite(coin) ? 'active' : ''}`}
+                      className={`mn-compare-button ${
+                        isCompared(coin) ? 'active' : ''
+                      }`}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        toggleCompare(coin);
+                      }}
+                    >
+                      {isCompared(coin) ? 'انتخاب شد' : 'مقایسه'}
+                    </button>
+                  </td>
+
+                  <td>
+                    <button
+                      type="button"
+                      className={`mn-star ${
+                        isFavorite(coin) ? 'active' : ''
+                      }`}
                       aria-label="علاقه‌مندی"
                       onClick={(event) => {
                         event.stopPropagation();
@@ -417,10 +541,132 @@ function MarketWorkspace({
             onClick={() => onLoadMore && onLoadMore()}
             disabled={loadingMore || loading}
           >
-            {loadingMore ? 'در حال بارگذاری...' : 'بارگذاری ارزهای بیشتر'}
+            {loadingMore
+              ? 'در حال بارگذاری...'
+              : 'بارگذاری ارزهای بیشتر'}
           </button>
         </div>
       )}
+
+      <div className="mn-history">
+        <div className="mn-section-head">
+          <h3>آخرین بازدیدها</h3>
+          <span>{history.length} ارز</span>
+        </div>
+
+        {history.length === 0 ? (
+          <p className="mn-muted">
+            هنوز ارزی باز نشده است. با انتخاب یک ارز، این بخش پر می‌شود.
+          </p>
+        ) : (
+          <div className="mn-history-list">
+            {history.map((coin) => (
+              <button
+                type="button"
+                key={getCoinKey(coin)}
+                className="mn-history-item"
+                onClick={() => selectCoin(coin)}
+              >
+                <strong>{coin.name}</strong>
+                <span>{coin.symbol}</span>
+                <small>{formatPrice(coin.current_price)}</small>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="mn-compare">
+        <div className="mn-section-head">
+          <h3>مقایسه ارزها</h3>
+          <span>{compareCoins.length} از ۳</span>
+        </div>
+
+        <p className="mn-muted">
+          از جدول بالا حداکثر سه ارز انتخاب کن تا قیمت و تغییرات آن‌ها را مقایسه کنی.
+        </p>
+
+        {compareCoins.length > 0 && (
+          <>
+            <div className="mn-table-wrap">
+              <table className="mn-table mn-compare-table">
+                <thead>
+                  <tr>
+                    <th>مشخصات</th>
+                    {compareCoins.map((coin) => (
+                      <th key={getCoinKey(coin)}>
+                        {coin.symbol}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+
+                <tbody>
+                  <tr>
+                    <td>نام</td>
+                    {compareCoins.map((coin) => (
+                      <td key={getCoinKey(coin)}>{coin.name}</td>
+                    ))}
+                  </tr>
+
+                  <tr>
+                    <td>قیمت</td>
+                    {compareCoins.map((coin) => (
+                      <td key={getCoinKey(coin)}>
+                        {formatPrice(coin.current_price)}
+                      </td>
+                    ))}
+                  </tr>
+
+                  <tr>
+                    <td>تغییر ۲۴ ساعته</td>
+                    {compareCoins.map((coin) => (
+                      <td
+                        key={getCoinKey(coin)}
+                        className={changeClass(
+                          coin.price_change_percentage_24h
+                        )}
+                      >
+                        {formatPercent(
+                          coin.price_change_percentage_24h
+                        )}
+                      </td>
+                    ))}
+                  </tr>
+
+                  <tr>
+                    <td>ارزش بازار</td>
+                    {compareCoins.map((coin) => (
+                      <td key={getCoinKey(coin)}>
+                        {formatCompact(coin.market_cap)}
+                      </td>
+                    ))}
+                  </tr>
+
+                  <tr>
+                    <td>حجم معاملات</td>
+                    {compareCoins.map((coin) => (
+                      <td key={getCoinKey(coin)}>
+                        {formatCompact(coin.total_volume)}
+                      </td>
+                    ))}
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div className="mn-actions">
+              <button
+                type="button"
+                className="mn-button secondary"
+                onClick={clearCompare}
+              >
+                پاک‌کردن مقایسه
+              </button>
+            </div>
+          </>
+        )}
+      </div>
 
       {selectedCoin && (
         <div className="mn-detail">
@@ -465,8 +711,12 @@ function MarketWorkspace({
 
               <div className="mn-detail-item">
                 <span>تغییرات ۲۴ ساعته</span>
-                <strong className={changeClass(detailCoin?.price_change_percentage_24h)}>
-                  {formatPercent(detailCoin?.price_change_percentage_24h)}
+                <strong className={changeClass(
+                  detailCoin?.price_change_percentage_24h
+                )}>
+                  {formatPercent(
+                    detailCoin?.price_change_percentage_24h
+                  )}
                 </strong>
               </div>
 
@@ -540,6 +790,16 @@ function MarketWorkspace({
               {isFavorite(selectedCoin)
                 ? 'حذف از علاقه‌مندی‌ها'
                 : 'افزودن به علاقه‌مندی‌ها'}
+            </button>
+
+            <button
+              type="button"
+              className="mn-button secondary"
+              onClick={() => toggleCompare(selectedCoin)}
+            >
+              {isCompared(selectedCoin)
+                ? 'حذف از مقایسه'
+                : 'افزودن به مقایسه'}
             </button>
 
             <button
