@@ -1,16 +1,17 @@
+
 {
   "id": "/trust-wallet-bot/",
-  "name": "Trust Wallet Bot",
-  "short_name": "Trust Bot",
-  "description": "SmartGlobal Dashboard - BNB Smart Chain",
+  "name": "ORBITRA — Crypto Intelligence",
+  "short_name": "ORBITRA",
+  "description": "بازار زنده ارزهای دیجیتال، تحلیل بازار و ابزارهای کیف پول در شبکه BNB Smart Chain.",
   "lang": "fa",
   "dir": "rtl",
   "start_url": "/trust-wallet-bot/",
   "scope": "/trust-wallet-bot/",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#10233f",
-  "theme_color": "#10233f",
+  "background_color": "#081321",
+  "theme_color": "#081321",
   "icons": [
     {
       "src": "/trust-wallet-bot/icon-192.png",
