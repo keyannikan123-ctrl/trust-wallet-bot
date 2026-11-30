@@ -1,9 +1,6 @@
-// src/market-new/MarketWorkspace.jsx
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  fetchMarketCoins,
-  fetchMoreMarketCoins,
   searchMarketAssets,
   fetchCoinMarket,
   sortMarketAssets,
@@ -13,9 +10,7 @@ import {
 import './market-new.css';
 
 function formatPrice(value) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
-    return '—';
-  }
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
 
   const number = Number(value);
 
@@ -27,9 +22,7 @@ function formatPrice(value) {
 }
 
 function formatCompact(value) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
-    return '—';
-  }
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
 
   return new Intl.NumberFormat('en-US', {
     notation: 'compact',
@@ -38,9 +31,7 @@ function formatCompact(value) {
 }
 
 function formatPercent(value) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
-    return '—';
-  }
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
 
   const number = Number(value);
   return `${number > 0 ? '+' : ''}${number.toFixed(2)}%`;
@@ -51,83 +42,41 @@ function changeClass(value) {
 }
 
 function MarketWorkspace({
-  favorites,
+  coins = [],
+  loading = false,
+  loadingMore = false,
+  hasMore = true,
+  marketError = '',
+  onRefresh,
+  onLoadMore,
+  favorites = [],
   onToggleFavorite,
   onSetAlert,
 }) {
-  const [coins, setCoins] = useState([]);
   const [search, setSearch] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [sortBy, setSortBy] = useState('market_cap');
   const [category, setCategory] = useState('all');
-  const [page, setPage] = useState(1);
   const [selectedCoin, setSelectedCoin] = useState(null);
   const [details, setDetails] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [searching, setSearching] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [localFavorites, setLocalFavorites] = useState([]);
+  const [searchError, setSearchError] = useState('');
 
   const favoriteIds = Array.isArray(favorites)
     ? favorites.map((item) =>
         String(typeof item === 'object' ? item.id : item)
       )
-    : localFavorites;
+    : [];
 
-  const isFavorite = useCallback(
-    (coin) => favoriteIds.includes(String(coin.id)),
-    [favoriteIds]
-  );
+  const isFavorite = (coin) =>
+    favoriteIds.includes(String(coin.id));
 
-  const toggleFavorite = useCallback(
-    (coin) => {
-      if (typeof onToggleFavorite === 'function') {
-        onToggleFavorite(coin.id);
-        return;
-      }
-
-      setLocalFavorites((current) =>
-        current.includes(String(coin.id))
-          ? current.filter((id) => id !== String(coin.id))
-          : [...current, String(coin.id)]
-      );
-    },
-    [onToggleFavorite]
-  );
-
-  const loadMarket = useCallback(async () => {
-    setLoading(true);
-    setError('');
-
-    try {
-      const result = await fetchMarketCoins(1, 100);
-      setCoins(result);
-      setPage(1);
-    } catch (err) {
-      console.error(err);
-      setError('بارگذاری بازار موفق نشد. اتصال اینترنت را بررسی کنید.');
-    } finally {
-      setLoading(false);
+  function toggleFavorite(coin) {
+    if (typeof onToggleFavorite === 'function') {
+      onToggleFavorite(coin.id);
     }
-  }, []);
-
-  useEffect(() => {
-    loadMarket();
-  }, [loadMarket]);
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      if (!search.trim()) {
-        fetchMarketCoins(1, 100)
-          .then((result) => setCoins(result))
-          .catch((err) => console.warn('Market refresh failed:', err));
-      }
-    }, 60000);
-
-    return () => clearInterval(timer);
-  }, [search]);
+  }
 
   useEffect(() => {
     const query = search.trim();
@@ -135,30 +84,31 @@ function MarketWorkspace({
     if (!query) {
       setSearchResults([]);
       setSearching(false);
+      setSearchError('');
       return undefined;
     }
 
     let active = true;
 
     setSearching(true);
+    setSearchError('');
 
     const timer = setTimeout(async () => {
       try {
         const result = await searchMarketAssets(query);
 
         if (active) {
-          setSearchResults(result);
+          setSearchResults(Array.isArray(result) ? result : []);
         }
-      } catch (err) {
-        console.warn('Search failed:', err);
+      } catch (error) {
+        console.warn('Market search failed:', error);
 
         if (active) {
           setSearchResults([]);
+          setSearchError('جستجو موفق نشد. اتصال اینترنت را بررسی کنید.');
         }
       } finally {
-        if (active) {
-          setSearching(false);
-        }
+        if (active) setSearching(false);
       }
     }, 450);
 
@@ -171,6 +121,7 @@ function MarketWorkspace({
   useEffect(() => {
     if (!selectedCoin) {
       setDetails(null);
+      setDetailLoading(false);
       return undefined;
     }
 
@@ -181,14 +132,12 @@ function MarketWorkspace({
 
     fetchCoinMarket(selectedCoin)
       .then((result) => {
-        if (active) setDetails(result);
+        if (active) setDetails(result || selectedCoin);
       })
-      .catch((err) => {
-        console.warn('Detail loading failed:', err);
+      .catch((error) => {
+        console.warn('Detail loading failed:', error);
 
-        if (active) {
-          setDetails(selectedCoin);
-        }
+        if (active) setDetails(selectedCoin);
       })
       .finally(() => {
         if (active) setDetailLoading(false);
@@ -205,7 +154,9 @@ function MarketWorkspace({
     let result = [...sourceCoins];
 
     if (category === 'favorites') {
-      result = result.filter((coin) => favoriteIds.includes(String(coin.id)));
+      result = result.filter((coin) =>
+        favoriteIds.includes(String(coin.id))
+      );
     } else if (category === 'gainers') {
       result = result.filter(
         (coin) => Number(coin.price_change_percentage_24h || 0) > 0
@@ -217,11 +168,9 @@ function MarketWorkspace({
     }
 
     return sortMarketAssets(result, sortBy);
-  }, [sourceCoins, category, favoriteIds, sortBy]);
+  }, [sourceCoins, category, favorites, sortBy]);
 
   const marketStats = useMemo(() => {
-    const total = coins.length;
-
     const gainers = coins.filter(
       (coin) => Number(coin.price_change_percentage_24h || 0) > 0
     ).length;
@@ -230,41 +179,12 @@ function MarketWorkspace({
       (coin) => Number(coin.price_change_percentage_24h || 0) < 0
     ).length;
 
-    return { total, gainers, losers };
+    return {
+      total: coins.length,
+      gainers,
+      losers,
+    };
   }, [coins]);
-
-  async function loadMore() {
-    if (loadingMore || search.trim()) return;
-
-    setLoadingMore(true);
-    setError('');
-
-    try {
-      const nextPage = page + 1;
-      const result = await fetchMoreMarketCoins(nextPage, 100);
-
-      if (!result.length) {
-        setError('دارایی بیشتری پیدا نشد.');
-        return;
-      }
-
-      setCoins((current) => {
-        const known = new Set(current.map((coin) => String(coin.id)));
-        const additional = result.filter(
-          (coin) => !known.has(String(coin.id))
-        );
-
-        return [...current, ...additional];
-      });
-
-      setPage(nextPage);
-    } catch (err) {
-      console.error(err);
-      setError('بارگذاری دارایی‌های بیشتر موفق نشد.');
-    } finally {
-      setLoadingMore(false);
-    }
-  }
 
   function selectCoin(coin) {
     setSelectedCoin(coin);
@@ -280,12 +200,11 @@ function MarketWorkspace({
 
     if (typeof onSetAlert === 'function') {
       onSetAlert(selectedCoin);
-    } else {
-      window.alert('بخش ثبت هشدار قیمت هنوز به برنامه اصلی وصل نشده است.');
     }
   }
 
   const detailCoin = details || selectedCoin;
+
   const explorerUrl = detailCoin
     ? getExplorerUrl(
         detailCoin.chainId || detailCoin.network,
@@ -295,6 +214,7 @@ function MarketWorkspace({
 
   return (
     <section className="mn-market" dir="rtl">
+
       <div className="mn-hero">
         <h2>بازار جهانی ارزهای دیجیتال</h2>
         <p>
@@ -380,7 +300,7 @@ function MarketWorkspace({
         <button
           type="button"
           className="mn-button secondary"
-          onClick={loadMarket}
+          onClick={() => onRefresh && onRefresh()}
           disabled={loading}
         >
           {loading ? 'در حال دریافت...' : 'تازه‌سازی بازار'}
@@ -388,13 +308,27 @@ function MarketWorkspace({
       </div>
 
       {loading && coins.length === 0 && (
-        <div className="mn-message">در حال دریافت اطلاعات بازار...</div>
+        <div className="mn-message">
+          در حال دریافت اطلاعات بازار...
+        </div>
       )}
 
-      {error && <div className="mn-message mn-error">{error}</div>}
+      {marketError && (
+        <div className="mn-message mn-error">
+          {marketError}
+        </div>
+      )}
+
+      {searchError && (
+        <div className="mn-message mn-error">
+          {searchError}
+        </div>
+      )}
 
       {searching && (
-        <div className="mn-message">در حال جستجوی ارزها...</div>
+        <div className="mn-message">
+          در حال جستجوی ارزها...
+        </div>
       )}
 
       {!loading && !searching && displayedCoins.length === 0 && (
@@ -447,11 +381,7 @@ function MarketWorkspace({
 
                   <td>{formatPrice(coin.current_price)}</td>
 
-                  <td
-                    className={changeClass(
-                      coin.price_change_percentage_24h
-                    )}
-                  >
+                  <td className={changeClass(coin.price_change_percentage_24h)}>
                     {formatPercent(coin.price_change_percentage_24h)}
                   </td>
 
@@ -462,9 +392,7 @@ function MarketWorkspace({
                   <td>
                     <button
                       type="button"
-                      className={`mn-star ${
-                        isFavorite(coin) ? 'active' : ''
-                      }`}
+                      className={`mn-star ${isFavorite(coin) ? 'active' : ''}`}
                       aria-label="علاقه‌مندی"
                       onClick={(event) => {
                         event.stopPropagation();
@@ -481,21 +409,22 @@ function MarketWorkspace({
         </div>
       )}
 
-      {!search.trim() && category !== 'favorites' && (
+      {!search.trim() && category !== 'favorites' && hasMore && (
         <div className="mn-actions">
           <button
             type="button"
             className="mn-button"
-            onClick={loadMore}
+            onClick={() => onLoadMore && onLoadMore()}
             disabled={loadingMore || loading}
           >
-            {loadingMore ? 'در حال بارگذاری...' : 'بارگذاری ۱۰۰ ارز دیگر'}
+            {loadingMore ? 'در حال بارگذاری...' : 'بارگذاری ارزهای بیشتر'}
           </button>
         </div>
       )}
 
       {selectedCoin && (
         <div className="mn-detail">
+
           <div className="mn-detail-head">
             {detailCoin?.image && (
               <img src={detailCoin.image} alt="" />
@@ -513,9 +442,12 @@ function MarketWorkspace({
           </div>
 
           {detailLoading ? (
-            <div className="mn-message">در حال دریافت جزئیات...</div>
+            <div className="mn-message">
+              در حال دریافت جزئیات...
+            </div>
           ) : (
             <div className="mn-detail-grid">
+
               <div className="mn-detail-item">
                 <span>قیمت فعلی</span>
                 <strong>{formatPrice(detailCoin?.current_price)}</strong>
@@ -533,14 +465,8 @@ function MarketWorkspace({
 
               <div className="mn-detail-item">
                 <span>تغییرات ۲۴ ساعته</span>
-                <strong
-                  className={changeClass(
-                    detailCoin?.price_change_percentage_24h
-                  )}
-                >
-                  {formatPercent(
-                    detailCoin?.price_change_percentage_24h
-                  )}
+                <strong className={changeClass(detailCoin?.price_change_percentage_24h)}>
+                  {formatPercent(detailCoin?.price_change_percentage_24h)}
                 </strong>
               </div>
 
@@ -587,6 +513,7 @@ function MarketWorkspace({
                   <strong>{detailCoin.contractAddress}</strong>
                 </div>
               )}
+
             </div>
           )}
 
@@ -656,6 +583,7 @@ function MarketWorkspace({
               مشاهده جفت معاملاتی
             </a>
           )}
+
         </div>
       )}
 
@@ -663,6 +591,7 @@ function MarketWorkspace({
         اطلاعات قیمت ممکن است با تأخیر یا محدودیت منبع داده نمایش داده شود.
         این بخش ابزار بررسی بازار است و توصیه خرید یا فروش نیست.
       </div>
+
     </section>
   );
 }
