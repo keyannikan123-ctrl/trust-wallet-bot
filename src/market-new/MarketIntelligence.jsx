@@ -2,10 +2,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 
 const PERIODS = [
-  { label: '۲۴ ساعت', days: '1' },
-  { label: '۷ روز', days: '7' },
-  { label: '۳۰ روز', days: '30' },
-  { label: '۹۰ روز', days: '90' },
+  { label: '۱ ساعت', key: '1h', days: '1', hours: 1 },
+  { label: '۴ ساعت', key: '4h', days: '1', hours: 4 },
+  { label: '۱ روز', key: '1d', days: '1' },
+  { label: '۱ هفته', key: '1w', days: '7' },
+  { label: '۱ ماه', key: '1m', days: '30' },
+  { label: '۱ سال', key: '1y', days: '365' },
 ];
 
 const BSC_RPC = 'https://bsc-dataseed.binance.org/';
@@ -56,7 +58,7 @@ async function rpcRequest(method, params = []) {
 }
 
 function PriceChart({ coin }) {
-  const [days, setDays] = useState('1');
+  const [period, setPeriod] = useState('1d');
   const [points, setPoints] = useState([]);
   const [status, setStatus] = useState('idle');
 
@@ -64,75 +66,70 @@ function PriceChart({ coin }) {
 
   const coinId = useMemo(() => {
     if (!coin) return '';
-
-    if (coin.coinId) {
-      return String(coin.coinId);
-    }
+    if (coin.coinId) return String(coin.coinId);
 
     const source = String(coin.source || '').toLowerCase();
     const kind = String(coin.kind || '').toLowerCase();
 
-    if (
-      source.includes('coingecko') ||
-      kind === 'coingecko'
-    ) {
-      return String(coin.id || '');
-    }
-
-    return '';
+    return source.includes('coingecko') || kind === 'coingecko'
+      ? String(coin.id || '')
+      : '';
   }, [coin]);
 
   const supported = Boolean(coin && coinId);
+  const currentPrice = Number(coin?.current_price);
+  const dailyChange = Number(coin?.price_change_percentage_24h);
+  const hasDailyChange = Number.isFinite(dailyChange);
+
+  const selectedPeriod =
+    PERIODS.find((item) => item.key === period) || PERIODS[2];
 
   useEffect(() => {
     let active = true;
-
     setPoints([]);
 
     if (!coin) {
       setStatus('idle');
-      return () => {
-        active = false;
-      };
+      return () => { active = false; };
     }
 
     if (!supported) {
       setStatus('unsupported');
-      return () => {
-        active = false;
-      };
+      return () => { active = false; };
     }
 
     setStatus('loading');
 
     const url =
-      `https://api.coingecko.com/api/v3/coins/` +
-      `${encodeURIComponent(coinId)}/market_chart` +
-      `?vs_currency=usd&days=${days}`;
+      `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(coinId)}/market_chart` +
+      `?vs_currency=usd&days=${selectedPeriod.days}`;
 
     fetch(url)
       .then((response) => {
-        if (!response.ok) {
-          throw new Error('Chart unavailable');
-        }
+        if (!response.ok) throw new Error('Chart unavailable');
         return response.json();
       })
       .then((data) => {
         if (!active) return;
 
-        const rows = Array.isArray(data?.prices)
-          ? data.prices
-          : [];
+        let rows = Array.isArray(data?.prices) ? data.prices : [];
 
-        const validRows = rows.filter((row) =>
+        rows = rows.filter((row) =>
           Array.isArray(row) &&
           Number.isFinite(Number(row[0])) &&
           Number.isFinite(Number(row[1])) &&
           Number(row[1]) > 0
         );
 
-        setPoints(validRows);
-        setStatus(validRows.length >= 2 ? 'ready' : 'empty');
+        if (selectedPeriod.hours) {
+          const cutoff =
+            Date.now() - selectedPeriod.hours * 60 * 60 * 1000;
+
+          rows = rows.filter((row) => Number(row[0]) >= cutoff);
+        }
+
+        setPoints(rows);
+        setStatus(rows.length >= 2 ? 'ready' : 'empty');
       })
       .catch(() => {
         if (active) {
@@ -141,10 +138,14 @@ function PriceChart({ coin }) {
         }
       });
 
-    return () => {
-      active = false;
-    };
-  }, [coinId, supported, days, coin]);
+    return () => { active = false; };
+  }, [
+    coinId,
+    supported,
+    selectedPeriod.days,
+    selectedPeriod.hours,
+    coin,
+  ]);
 
   const chart = useMemo(() => {
     if (points.length < 2) return null;
@@ -152,7 +153,8 @@ function PriceChart({ coin }) {
     const values = points.map((point) => Number(point[1]));
     const min = Math.min(...values);
     const max = Math.max(...values);
-    const range = max - min || Math.max(max * 0.001, 0.00000001);
+    const range =
+      max - min || Math.max(Math.abs(max) * 0.001, 0.00000001);
 
     const width = 720;
     const height = 220;
@@ -162,91 +164,120 @@ function PriceChart({ coin }) {
       y: height - ((value - min) / range) * (height - 24) - 12,
     }));
 
+    const first = values[0];
+    const last = values[values.length - 1];
+
     return {
       min,
       max,
-      first: values[0],
-      last: values[values.length - 1],
-      path: coordinates
-        .map((point, index) =>
-          `${index ? 'L' : 'M'} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`
-        )
-        .join(' '),
+      first,
+      last,
+      change: first ? ((last - first) / first) * 100 : 0,
+      path: coordinates.map((point, index) =>
+        `${index ? 'L' : 'M'} ${point.x.toFixed(1)} ${point.y.toFixed(1)}`
+      ).join(' '),
     };
   }, [points]);
 
-  const sourceLabel = supported
-    ? 'CoinGecko'
-    : coin
-      ? 'تاریخچه در دسترس نیست'
-      : 'منتظر انتخاب دارایی';
+  const lineColor =
+    chart && chart.last >= chart.first ? '#20c997' : '#ff6678';
 
   return (
-    <section className="mi-card">
-      <div className="mi-head">
-        <div>
-          <h3>نمودار و عملکرد قیمت</h3>
-          <p>
-            {coinName}
-            {' · '}
-            منبع تاریخچه: {sourceLabel}
-          </p>
+    <section className="mi-card mi-asset-card">
+      <div className="mi-asset-top">
+        <div className="mi-asset-identity">
+          {coin?.image
+            ? <img src={coin.image} alt="" />
+            : <span className="mi-coin-placeholder">◈</span>}
+
+          <div>
+            <h3>{coinName}</h3>
+            <p>{coin?.symbol || '—'} · {coin?.network || 'بازار جهانی'}</p>
+          </div>
         </div>
 
-        <select
-          value={days}
-          onChange={(event) => setDays(event.target.value)}
-          aria-label="دوره نمودار"
-          disabled={!supported}
-        >
-          {PERIODS.map((period) => (
-            <option key={period.days} value={period.days}>
-              {period.label}
-            </option>
-          ))}
-        </select>
+        <div className="mi-asset-price">
+          <strong>
+            {Number.isFinite(currentPrice) ? money(currentPrice) : '—'}
+          </strong>
+
+          <span className={
+            hasDailyChange
+              ? dailyChange >= 0 ? 'mi-up' : 'mi-down'
+              : ''
+          }>
+            {hasDailyChange
+              ? `${dailyChange >= 0 ? '+' : ''}${dailyChange.toFixed(2)}٪ در ۲۴ ساعت`
+              : 'تغییر روزانه ناموجود'}
+          </span>
+        </div>
       </div>
 
-      {status === 'idle' && (
+      <div className="mi-head mi-chart-heading">
+        <div>
+          <h3>نمودار قیمت</h3>
+          <p>تاریخچه واقعی قیمت · منبع: CoinGecko</p>
+        </div>
+      </div>
+
+      <div className="mi-periods" role="group" aria-label="بازه زمانی نمودار">
+        {PERIODS.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            className={period === item.key ? 'active' : ''}
+            onClick={() => setPeriod(item.key)}
+            disabled={!supported}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {!coin && (
         <p className="mi-note">
-          برای مشاهده نمودار، یک دارایی را از جدول بازار انتخاب کنید.
+          برای دیدن نمودار، یک ارز را از جدول بازار انتخاب کنید.
         </p>
       )}
 
-      {status === 'loading' && (
-        <p className="mi-note">
-          در حال دریافت تاریخچه قیمت {coinName}...
-        </p>
+      {coin && status === 'loading' && (
+        <p className="mi-note">در حال دریافت نمودار {coinName}...</p>
       )}
 
       {status === 'unsupported' && (
         <p className="mi-note">
-          تاریخچه قیمت این دارایی از منبع CoinGecko در دسترس نیست.
-          ممکن است دارایی از DexScreener یا منبع دیگری دریافت شده باشد.
-          برای جلوگیری از نمایش اطلاعات نادرست، نمودار ساختگی نشان داده نمی‌شود.
+          تاریخچه این توکن از منبع فعلی پشتیبانی نمی‌شود.
+          برای جلوگیری از اطلاعات ساختگی، نمودار نمایش داده نمی‌شود.
         </p>
       )}
 
       {status === 'error' && (
         <p className="mi-note mi-error">
-          دریافت نمودار ناموفق بود. ممکن است منبع محدودیت درخواست داشته باشد
-          یا اتصال اینترنت موقتاً قطع شده باشد. بعداً دوباره تلاش کنید.
+          دریافت نمودار ناموفق بود؛ ممکن است منبع محدودیت درخواست داشته باشد
+          یا اینترنت قطع باشد.
         </p>
       )}
 
       {status === 'empty' && (
         <p className="mi-note">
-          برای این دوره داده تاریخی کافی دریافت نشد.
+          برای این بازه داده تاریخی کافی دریافت نشد.
         </p>
       )}
 
       {status === 'ready' && chart && (
         <>
+          <div className="mi-current-line">
+            <span>آخرین قیمت ثبت‌شده</span>
+            <strong>{money(chart.last)}</strong>
+            <b className={chart.change >= 0 ? 'mi-up' : 'mi-down'}>
+              {chart.change >= 0 ? '+' : ''}
+              {chart.change.toFixed(2)}٪
+            </b>
+          </div>
+
           <div className="mi-chart-stats">
-            <span>کمترین: <b>{money(chart.min)}</b></span>
-            <span>بیشترین: <b>{money(chart.max)}</b></span>
-            <span>ابتدا: <b>{money(chart.first)}</b></span>
-            <span>آخرین داده: <b>{money(chart.last)}</b></span>
+            <span>کمترین <b>{money(chart.min)}</b></span>
+            <span>بیشترین <b>{money(chart.max)}</b></span>
           </div>
 
           <div className="mi-chart">
@@ -255,36 +286,23 @@ function PriceChart({ coin }) {
               role="img"
               aria-label={`نمودار تاریخی ${coinName}`}
             >
-              <line
-                x1="0"
-                y1="55"
-                x2="720"
-                y2="55"
-                stroke="#33445c"
-                strokeWidth="1"
-              />
-              <line
-                x1="0"
-                y1="110"
-                x2="720"
-                y2="110"
-                stroke="#33445c"
-                strokeWidth="1"
-              />
-              <line
-                x1="0"
-                y1="165"
-                x2="720"
-                y2="165"
-                stroke="#33445c"
-                strokeWidth="1"
-              />
+              {[55, 110, 165].map((y) => (
+                <line
+                  key={y}
+                  x1="0"
+                  y1={y}
+                  x2="720"
+                  y2={y}
+                  stroke="#33445c"
+                  strokeWidth="1"
+                />
+              ))}
 
               <path
                 d={chart.path}
                 fill="none"
-                stroke="#36a3ff"
-                strokeWidth="3"
+                stroke={lineColor}
+                strokeWidth="3.5"
                 strokeLinecap="round"
                 strokeLinejoin="round"
               />
@@ -292,7 +310,8 @@ function PriceChart({ coin }) {
           </div>
 
           <p className="mi-note">
-            نمودار بر اساس داده‌های تاریخی منبع است و قیمت آینده را تضمین نمی‌کند.
+            نمودار بر اساس داده‌های تاریخی منبع است؛
+            تضمینی برای قیمت آینده نیست.
           </p>
         </>
       )}
