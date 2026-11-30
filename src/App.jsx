@@ -613,17 +613,26 @@ export default function App() {
         ))}
       </nav>
 
+      
       <section className="market-ticker">
         <strong>قیمت زنده</strong>
-        {coins
-          .filter((coin) =>
-            ['btc', 'eth', 'bnb', 'sol', 'usdt'].includes(
-              String(coin.symbol || '').toLowerCase()
-            )
-          )
-          .map((coin) => (
-            <span className="ticker-item" key={coin.id}>
-              <b>{coin.symbol.toUpperCase()}</b>
+        {[
+          { id: 'bitcoin', symbol: 'BTC' },
+          { id: 'ethereum', symbol: 'ETH' },
+          { id: 'tether', symbol: 'USDT' },
+          { id: 'binancecoin', symbol: 'BNB' },
+          { id: 'solana', symbol: 'SOL' },
+        ].map((asset) => {
+          const coin = coins.find(
+            (item) =>
+              String(item.coinId || item.id || '').toLowerCase() === asset.id
+          );
+
+          if (!coin) return null;
+
+          return (
+            <span className="ticker-item" key={asset.id}>
+              <b>{asset.symbol}</b>
               <span>
                 ${Number(coin.current_price || 0).toLocaleString('en-US', {
                   maximumSignificantDigits: 7,
@@ -641,8 +650,10 @@ export default function App() {
                   : `${Number(coin.price_change_percentage_24h).toFixed(2)}%`}
               </small>
             </span>
-          ))}
+          );
+        })}
       </section>
+
 
       <section className="ad-slot">
         <div>
