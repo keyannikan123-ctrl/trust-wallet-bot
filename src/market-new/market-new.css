@@ -1,3 +1,4 @@
+
 /* src/market-new/market-new.css */
 
 .mn-market {
@@ -205,7 +206,8 @@
   color: #ffc94d;
 }
 
-.mn-button {
+.mn-button,
+.mn-compare-button {
   padding: 10px 14px;
   color: #ffffff;
   background: #1764b2;
@@ -216,12 +218,14 @@
   cursor: pointer;
 }
 
-.mn-button:disabled {
+.mn-button:disabled,
+.mn-compare-button:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 
-.mn-button.secondary {
+.mn-button.secondary,
+.mn-compare-button.secondary {
   color: #c5d2e5;
   background: #17263a;
   border-color: #344761;
@@ -338,6 +342,116 @@
   line-height: 1.8;
 }
 
+/* تاریخچه جستجو */
+.mn-history {
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid #26364d;
+  border-radius: 14px;
+  background: #111d2e;
+}
+
+.mn-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.mn-section-head h3 {
+  margin: 0;
+  color: #f1f5fb;
+  font-size: 15px;
+}
+
+.mn-muted {
+  color: #91a3bd;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.mn-history-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mn-history-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 11px;
+  color: #dce7f7;
+  background: #172940;
+  border: 1px solid #30445e;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.mn-history-item:hover {
+  background: #203957;
+  border-color: #438bd0;
+}
+
+/* مقایسه ارزها */
+.mn-compare {
+  margin: 16px 0;
+  padding: 14px;
+  border: 1px solid #2d4662;
+  border-radius: 14px;
+  background: #111e30;
+}
+
+.mn-compare-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #2b405b;
+  border-radius: 10px;
+}
+
+.mn-compare-table {
+  width: 100%;
+  min-width: 480px;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.mn-compare-table th,
+.mn-compare-table td {
+  padding: 11px 9px;
+  border-bottom: 1px solid #293c55;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.mn-compare-table th {
+  color: #91a3bd;
+  background: #172940;
+  font-weight: 600;
+}
+
+.mn-compare-table td {
+  color: #e3ebf7;
+}
+
+.mn-compare-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.mn-compare-table button {
+  padding: 5px 8px;
+  color: #ff9ba6;
+  background: #321b27;
+  border: 1px solid #743b49;
+  border-radius: 7px;
+  font: inherit;
+  cursor: pointer;
+}
+
 @media (max-width: 600px) {
   .mn-hero {
     padding: 15px;
@@ -367,5 +481,14 @@
   .mn-select {
     width: 100%;
     box-sizing: border-box;
+  }
+
+  .mn-history,
+  .mn-compare {
+    padding: 11px;
+  }
+
+  .mn-section-head {
+    align-items: flex-start;
   }
 }
