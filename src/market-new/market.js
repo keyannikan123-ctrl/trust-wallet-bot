@@ -1,3 +1,4 @@
+
 // src/market-new/market.js
 
 const COINGECKO_API = 'https://api.coingecko.com/api/v3';
@@ -35,6 +36,10 @@ async function requestJSON(url) {
 }
 
 function numberOrNull(value) {
+  if (value === null || value === undefined || value === '') {
+    return null;
+  }
+
   const number = Number(value);
   return Number.isFinite(number) ? number : null;
 }
@@ -61,14 +66,15 @@ function normalizeCoin(coin, source = 'coingecko') {
     high_24h: numberOrNull(coin.high_24h),
     low_24h: numberOrNull(coin.low_24h),
     price_change_24h: numberOrNull(
-      coin.price_change_24h ??
-      coin.changePercent24Hr
+      coin.price_change_24h ?? coin.changePercent24Hr
     ),
     price_change_percentage_24h: numberOrNull(
       coin.price_change_percentage_24h ??
       coin.changePercent24Hr
     ),
-    circulating_supply: numberOrNull(coin.circulating_supply),
+    circulating_supply: numberOrNull(
+      coin.circulating_supply ?? coin.supply
+    ),
     total_supply: numberOrNull(coin.total_supply),
     max_supply: numberOrNull(coin.max_supply),
     last_updated: coin.last_updated || new Date().toISOString(),
@@ -94,7 +100,9 @@ async function fetchCoinGeckoMarkets(page = 1, perPage = 100) {
     throw new Error('Invalid CoinGecko market response');
   }
 
-  return data.map((coin) => normalizeCoin(coin, 'coingecko'));
+  return data.map((coin) =>
+    normalizeCoin(coin, 'coingecko')
+  );
 }
 
 async function fetchCoinCapMarkets(limit = 100, offset = 0) {
@@ -131,7 +139,7 @@ function removeDuplicates(coins) {
   const seen = new Set();
 
   return coins.filter((coin) => {
-    const key = String(coin.id || coin.symbol || '').toLowerCase();
+    const key = String(coin.id || '').toLowerCase();
 
     if (!key || seen.has(key)) return false;
 
@@ -178,7 +186,9 @@ function normalizeDexPair(pair) {
     high_24h: null,
     low_24h: null,
     price_change_24h: numberOrNull(pair.priceChange?.h24),
-    price_change_percentage_24h: numberOrNull(pair.priceChange?.h24),
+    price_change_percentage_24h: numberOrNull(
+      pair.priceChange?.h24
+    ),
     circulating_supply: null,
     total_supply: null,
     max_supply: null,
@@ -194,70 +204,122 @@ function normalizeDexPair(pair) {
   };
 }
 
+function isContractAddress(value) {
+  const text = String(value || '').trim();
+
+  const isEvmAddress = /^0x[a-f0-9]{40}$/i.test(text);
+
+  const isSolanaAddress =
+    /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(text);
+
+  return isEvmAddress || isSolanaAddress;
+}
+
 export async function searchMarketAssets(query) {
   const search = String(query || '').trim();
 
   if (!search) return [];
 
-  const tasks = [];
-
-  tasks.push(
-    requestJSON(
-      `${COINGECKO_API}/search?query=${encodeURIComponent(search)}`
-    ).then((result) => {
-      const coins = Array.isArray(result?.coins) ? result.coins : [];
-
-      return coins.slice(0, 20).map((coin) =>
-        normalizeCoin(
-          {
-            id: coin.id,
-            name: coin.name,
-            symbol: coin.symbol,
-            image: coin.large || coin.thumb,
-            market_cap_rank: coin.market_cap_rank,
-          },
-          'coingecko-search'
-        )
+  // Search by contract address only when the input looks like an address.
+  if (isContractAddress(search)) {
+    try {
+      const result = await requestJSON(
+        `${DEXSCREENER_API}/search?q=${encodeURIComponent(search)}`
       );
-    })
-  );
 
-  tasks.push(
-    requestJSON(
-      `${DEXSCREENER_API}/search?q=${encodeURIComponent(search)}`
-    ).then((result) => {
-      const pairs = Array.isArray(result?.pairs) ? result.pairs : [];
+      const pairs = Array.isArray(result?.pairs)
+        ? result.pairs
+        : [];
 
-      return pairs
-        .slice(0, 30)
+      const exact = pairs.filter((pair) => {
+        const baseAddress = String(
+          pair.baseToken?.address || ''
+        ).toLowerCase();
+
+        const quoteAddress = String(
+          pair.quoteToken?.address || ''
+        ).toLowerCase();
+
+        return (
+          baseAddress === search.toLowerCase() ||
+          quoteAddress === search.toLowerCase()
+        );
+      });
+
+      return exact
+        .sort(
+          (a, b) =>
+            Number(b.liquidity?.usd || 0) -
+            Number(a.liquidity?.usd || 0)
+        )
+        .slice(0, 20)
         .map(normalizeDexPair);
-    })
-  );
-
-  const results = await Promise.allSettled(tasks);
-  const combined = [];
-
-  for (const result of results) {
-    if (result.status === 'fulfilled') {
-      combined.push(...result.value);
+    } catch (error) {
+      console.warn('Token address search unavailable:', error);
+      return [];
     }
   }
 
-  const unique = new Map();
+  // Name and symbol searches use CoinGecko only.
+  // This prevents unrelated tokens with the same ticker
+  // from appearing as Bitcoin, Ethereum, and other major assets.
+  try {
+    const result = await requestJSON(
+      `${COINGECKO_API}/search?query=${encodeURIComponent(search)}`
+    );
 
-  for (const coin of combined) {
-    const key = coin.contractAddress
-      ? `${coin.chainId}:${coin.contractAddress}`.toLowerCase()
-      : `${coin.id}:${coin.symbol}`.toLowerCase();
+    const coins = Array.isArray(result?.coins)
+      ? result.coins
+      : [];
 
-    if (!unique.has(key)) unique.set(key, coin);
+    const normalized = coins.map((coin) =>
+      normalizeCoin(
+        {
+          id: coin.id,
+          name: coin.name,
+          symbol: coin.symbol,
+          image: coin.large || coin.thumb,
+          market_cap_rank: coin.market_cap_rank,
+        },
+        'coingecko-search'
+      )
+    );
+
+    const q = search.toLowerCase();
+
+    normalized.sort((a, b) => {
+      const aExact =
+        a.symbol.toLowerCase() === q ||
+        a.name.toLowerCase() === q;
+
+      const bExact =
+        b.symbol.toLowerCase() === q ||
+        b.name.toLowerCase() === q;
+
+      if (aExact !== bExact) {
+        return aExact ? -1 : 1;
+      }
+
+      const aRank =
+        a.market_cap_rank || Number.MAX_SAFE_INTEGER;
+
+      const bRank =
+        b.market_cap_rank || Number.MAX_SAFE_INTEGER;
+
+      return aRank - bRank;
+    });
+
+    return normalized.slice(0, 20);
+  } catch (error) {
+    console.warn('CoinGecko asset search unavailable:', error);
+    return [];
   }
-
-  return Array.from(unique.values());
 }
 
 export async function fetchCoinMarket(coin) {
-  if (!coin) throw new Error('Coin is required');
+  if (!coin) {
+    throw new Error('Coin is required');
+  }
 
   const cacheKey = String(
     coin.id || coin.contractAddress || coin.symbol
@@ -272,17 +334,24 @@ export async function fetchCoinMarket(coin) {
   let details = { ...coin };
 
   if (coin.source === 'dexscreener' && coin.contractAddress) {
-    const chain = coin.chainId || 'bsc';
+    const chain = String(coin.chainId || '').toLowerCase();
+
     const url =
       `${DEXSCREENER_API}/tokens/` +
       `${encodeURIComponent(coin.contractAddress)}`;
 
     try {
       const result = await requestJSON(url);
-      const pairs = Array.isArray(result?.pairs) ? result.pairs : [];
+
+      const pairs = Array.isArray(result?.pairs)
+        ? result.pairs
+        : [];
 
       const pair = pairs
-        .filter((item) => String(item.chainId).toLowerCase() === chain)
+        .filter(
+          (item) =>
+            String(item.chainId || '').toLowerCase() === chain
+        )
         .sort(
           (a, b) =>
             Number(b.liquidity?.usd || 0) -
@@ -319,48 +388,74 @@ export async function fetchCoinMarket(coin) {
       details = {
         ...details,
         name: result.name || details.name,
-        symbol: String(result.symbol || details.symbol).toUpperCase(),
+        symbol: String(
+          result.symbol || details.symbol
+        ).toUpperCase(),
         image: result.image?.large || details.image,
+
         current_price:
           numberOrNull(market.current_price?.usd) ??
           details.current_price,
+
         market_cap:
           numberOrNull(market.market_cap?.usd) ??
           details.market_cap,
+
         total_volume:
           numberOrNull(market.total_volume?.usd) ??
           details.total_volume,
+
         high_24h:
           numberOrNull(market.high_24h?.usd) ??
           details.high_24h,
+
         low_24h:
           numberOrNull(market.low_24h?.usd) ??
           details.low_24h,
+
         price_change_percentage_24h:
-          numberOrNull(market.price_change_percentage_24h) ??
-          details.price_change_percentage_24h,
+          numberOrNull(
+            market.price_change_percentage_24h
+          ) ?? details.price_change_percentage_24h,
+
         circulating_supply:
           numberOrNull(market.circulating_supply) ??
           details.circulating_supply,
+
         total_supply:
           numberOrNull(market.total_supply) ??
           details.total_supply,
+
         max_supply:
           numberOrNull(market.max_supply) ??
           details.max_supply,
+
         ath: numberOrNull(market.ath?.usd),
         atl: numberOrNull(market.atl?.usd),
+
         ath_change_percentage:
-          numberOrNull(market.ath_change_percentage?.usd),
+          numberOrNull(
+            market.ath_change_percentage?.usd
+          ),
+
         atl_change_percentage:
-          numberOrNull(market.atl_change_percentage?.usd),
-        homepage: result.links?.homepage?.find(Boolean) || '',
-        blockchain_sites: result.links?.blockchain_site || [],
+          numberOrNull(
+            market.atl_change_percentage?.usd
+          ),
+
+        homepage:
+          result.links?.homepage?.find(Boolean) || '',
+
+        blockchain_sites:
+          result.links?.blockchain_site || [],
+
         description:
           result.description?.en ||
           result.description?.fa ||
           '',
-        last_updated: result.last_updated || details.last_updated,
+
+        last_updated:
+          result.last_updated || details.last_updated,
       };
     } catch (error) {
       console.warn('CoinGecko details unavailable:', error);
@@ -375,28 +470,40 @@ export async function fetchCoinMarket(coin) {
   return details;
 }
 
-export function sortMarketAssets(coins = [], sortBy = 'market_cap') {
+export function sortMarketAssets(
+  coins = [],
+  sortBy = 'market_cap'
+) {
   const list = [...coins];
 
   const sorters = {
     market_cap: (a, b) =>
       (b.market_cap || 0) - (a.market_cap || 0),
+
     price: (a, b) =>
       (b.current_price || 0) - (a.current_price || 0),
+
     change: (a, b) =>
       (b.price_change_percentage_24h || 0) -
       (a.price_change_percentage_24h || 0),
+
     volume: (a, b) =>
       (b.total_volume || 0) - (a.total_volume || 0),
+
     name: (a, b) =>
-      String(a.name || '').localeCompare(String(b.name || '')),
+      String(a.name || '').localeCompare(
+        String(b.name || '')
+      ),
   };
 
-  return list.sort(sorters[sortBy] || sorters.market_cap);
+  return list.sort(
+    sorters[sortBy] || sorters.market_cap
+  );
 }
 
 export function getNetworkName(network) {
   const key = String(network || '').toLowerCase();
+
   return NETWORKS[key] || key.toUpperCase() || 'Unknown';
 }
 
@@ -421,5 +528,7 @@ export function getExplorerUrl(network, address) {
   const key = String(network || '').toLowerCase();
   const base = explorers[key];
 
-  return base ? `${base}${encodeURIComponent(address)}` : '';
+  return base
+    ? `${base}${encodeURIComponent(address)}`
+    : '';
 }
