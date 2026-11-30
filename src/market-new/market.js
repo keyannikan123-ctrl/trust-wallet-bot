@@ -178,7 +178,7 @@ function normalizeDexPair(pair) {
     coinId: '',
     name: base.name || base.symbol || 'Unknown token',
     symbol: String(base.symbol || '').toUpperCase(),
-    image: '',
+    image: pair.info?.imageUrl || '',
     current_price: numberOrNull(pair.priceUsd),
     market_cap: numberOrNull(pair.marketCap ?? pair.fdv),
     market_cap_rank: null,
@@ -196,8 +196,8 @@ function normalizeDexPair(pair) {
     network: getNetworkName(chain),
     contractAddress: base.address || '',
     pairAddress: pair.pairAddress || '',
-    dexId: pair.dexId || '',
     pairUrl: pair.url || '',
+    dexId: pair.dexId || '',
     liquidity: numberOrNull(pair.liquidity?.usd),
     source: 'dexscreener',
     quoteSymbol: quote.symbol || '',
@@ -220,7 +220,7 @@ export async function searchMarketAssets(query) {
 
   if (!search) return [];
 
-  // Search by contract address only when the input looks like an address.
+  // جستجوی آدرس قرارداد: فقط تطبیق دقیق آدرس توکن
   if (isContractAddress(search)) {
     try {
       const result = await requestJSON(
@@ -236,14 +236,7 @@ export async function searchMarketAssets(query) {
           pair.baseToken?.address || ''
         ).toLowerCase();
 
-        const quoteAddress = String(
-          pair.quoteToken?.address || ''
-        ).toLowerCase();
-
-        return (
-          baseAddress === search.toLowerCase() ||
-          quoteAddress === search.toLowerCase()
-        );
+        return baseAddress === search.toLowerCase();
       });
 
       return exact
@@ -260,9 +253,7 @@ export async function searchMarketAssets(query) {
     }
   }
 
-  // Name and symbol searches use CoinGecko only.
-  // This prevents unrelated tokens with the same ticker
-  // from appearing as Bitcoin, Ethereum, and other major assets.
+  // جستجوی نام و نماد فقط از CoinGecko
   try {
     const result = await requestJSON(
       `${COINGECKO_API}/search?query=${encodeURIComponent(search)}`
@@ -321,9 +312,12 @@ export async function fetchCoinMarket(coin) {
     throw new Error('Coin is required');
   }
 
-  const cacheKey = String(
-    coin.id || coin.contractAddress || coin.symbol
-  ).toLowerCase();
+  const cacheKey =
+    coin.source === 'dexscreener' && coin.contractAddress
+      ? `${String(coin.chainId || '').toLowerCase()}:${String(
+          coin.contractAddress
+        ).toLowerCase()}`
+      : String(coin.coinId || coin.id || coin.symbol).toLowerCase();
 
   const cached = detailCache.get(cacheKey);
 
@@ -348,10 +342,16 @@ export async function fetchCoinMarket(coin) {
         : [];
 
       const pair = pairs
-        .filter(
-          (item) =>
-            String(item.chainId || '').toLowerCase() === chain
-        )
+        .filter((item) => {
+          const sameChain =
+            String(item.chainId || '').toLowerCase() === chain;
+
+          const sameToken =
+            String(item.baseToken?.address || '').toLowerCase() ===
+            String(coin.contractAddress).toLowerCase();
+
+          return sameChain && sameToken;
+        })
         .sort(
           (a, b) =>
             Number(b.liquidity?.usd || 0) -
