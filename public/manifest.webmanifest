@@ -3,7 +3,7 @@
   "id": "/trust-wallet-bot/",
   "name": "ORBITRA — Crypto Intelligence",
   "short_name": "ORBITRA",
-  "description": "بازار زنده ارزهای دیجیتال، تحلیل بازار و ابزارهای کیف پول در شبکه BNB Smart Chain.",
+  "description": "بازار زنده ارزهای دیجیتال و ابزارهای تحلیل بازار.",
   "lang": "fa",
   "dir": "rtl",
   "start_url": "/trust-wallet-bot/",
@@ -14,13 +14,19 @@
   "theme_color": "#081321",
   "icons": [
     {
-      "src": "/trust-wallet-bot/icon-192.png",
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/trust-wallet-bot/icon-512.png",
+      "src": "./icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
