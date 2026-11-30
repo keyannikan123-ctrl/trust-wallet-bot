@@ -60,20 +60,43 @@ function PriceChart({ coin }) {
   const [points, setPoints] = useState([]);
   const [status, setStatus] = useState('idle');
 
-  const coinId = coin?.coinId || (
-    coin?.source === 'coingecko' || coin?.source === 'coincap'
-      ? coin?.id
-      : ''
-  );
+  const coinName = coin?.name || coin?.symbol || 'ارز انتخاب‌شده';
 
-  const coinSource = coin?.source || '';
+  const coinId = useMemo(() => {
+    if (!coin) return '';
+
+    if (coin.coinId) {
+      return String(coin.coinId);
+    }
+
+    const source = String(coin.source || '').toLowerCase();
+    const kind = String(coin.kind || '').toLowerCase();
+
+    if (
+      source.includes('coingecko') ||
+      kind === 'coingecko'
+    ) {
+      return String(coin.id || '');
+    }
+
+    return '';
+  }, [coin]);
+
+  const supported = Boolean(coin && coinId);
 
   useEffect(() => {
     let active = true;
 
     setPoints([]);
 
-    if (!coin || !coinId || coinSource === 'dexscreener') {
+    if (!coin) {
+      setStatus('idle');
+      return () => {
+        active = false;
+      };
+    }
+
+    if (!supported) {
       setStatus('unsupported');
       return () => {
         active = false;
@@ -104,7 +127,8 @@ function PriceChart({ coin }) {
         const validRows = rows.filter((row) =>
           Array.isArray(row) &&
           Number.isFinite(Number(row[0])) &&
-          Number.isFinite(Number(row[1]))
+          Number.isFinite(Number(row[1])) &&
+          Number(row[1]) > 0
         );
 
         setPoints(validRows);
@@ -120,7 +144,7 @@ function PriceChart({ coin }) {
     return () => {
       active = false;
     };
-  }, [coinId, coinSource, days]);
+  }, [coinId, supported, days, coin]);
 
   const chart = useMemo(() => {
     if (points.length < 2) return null;
@@ -128,7 +152,7 @@ function PriceChart({ coin }) {
     const values = points.map((point) => Number(point[1]));
     const min = Math.min(...values);
     const max = Math.max(...values);
-    const range = max - min || 1;
+    const range = max - min || Math.max(max * 0.001, 0.00000001);
 
     const width = 720;
     const height = 220;
@@ -151,15 +175,21 @@ function PriceChart({ coin }) {
     };
   }, [points]);
 
+  const sourceLabel = supported
+    ? 'CoinGecko'
+    : coin
+      ? 'تاریخچه در دسترس نیست'
+      : 'منتظر انتخاب دارایی';
+
   return (
     <section className="mi-card">
       <div className="mi-head">
         <div>
           <h3>نمودار و عملکرد قیمت</h3>
           <p>
-            {coin?.name || 'ارز انتخاب‌شده'}
+            {coinName}
             {' · '}
-            منبع تاریخچه: CoinGecko
+            منبع تاریخچه: {sourceLabel}
           </p>
         </div>
 
@@ -167,6 +197,7 @@ function PriceChart({ coin }) {
           value={days}
           onChange={(event) => setDays(event.target.value)}
           aria-label="دوره نمودار"
+          disabled={!supported}
         >
           {PERIODS.map((period) => (
             <option key={period.days} value={period.days}>
@@ -176,33 +207,40 @@ function PriceChart({ coin }) {
         </select>
       </div>
 
+      {status === 'idle' && (
+        <p className="mi-note">
+          برای مشاهده نمودار، یک دارایی را از جدول بازار انتخاب کنید.
+        </p>
+      )}
+
       {status === 'loading' && (
         <p className="mi-note">
-          در حال دریافت تاریخچه قیمت {coin?.name || 'ارز'}...
+          در حال دریافت تاریخچه قیمت {coinName}...
         </p>
       )}
 
       {status === 'unsupported' && (
         <p className="mi-note">
-          برای این دارایی تاریخچه معتبر از CoinGecko موجود نیست.
-          توکن‌های DexScreener فعلاً نمودار تاریخی جداگانه ندارند.
+          تاریخچه قیمت این دارایی از منبع CoinGecko در دسترس نیست.
+          ممکن است دارایی از DexScreener یا منبع دیگری دریافت شده باشد.
+          برای جلوگیری از نمایش اطلاعات نادرست، نمودار ساختگی نشان داده نمی‌شود.
         </p>
       )}
 
       {status === 'error' && (
         <p className="mi-note mi-error">
-          دریافت نمودار ناموفق بود؛ ممکن است منبع محدودیت درخواست داشته باشد.
-          بعداً دوباره تلاش کنید.
+          دریافت نمودار ناموفق بود. ممکن است منبع محدودیت درخواست داشته باشد
+          یا اتصال اینترنت موقتاً قطع شده باشد. بعداً دوباره تلاش کنید.
         </p>
       )}
 
       {status === 'empty' && (
         <p className="mi-note">
-          داده تاریخی کافی برای این دوره موجود نیست.
+          برای این دوره داده تاریخی کافی دریافت نشد.
         </p>
       )}
 
-      {chart && (
+      {status === 'ready' && chart && (
         <>
           <div className="mi-chart-stats">
             <span>کمترین: <b>{money(chart.min)}</b></span>
@@ -215,7 +253,7 @@ function PriceChart({ coin }) {
             <svg
               viewBox="0 0 720 220"
               role="img"
-              aria-label={`نمودار تاریخی ${coin?.name || 'ارز انتخاب‌شده'}`}
+              aria-label={`نمودار تاریخی ${coinName}`}
             >
               <line
                 x1="0"
