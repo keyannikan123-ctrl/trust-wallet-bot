@@ -452,6 +452,172 @@
   cursor: pointer;
 }
 
+/* Market Intelligence */
+.mi-workspace {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  margin-top: 18px;
+  width: 100%;
+}
+
+.mi-card {
+  min-width: 0;
+  padding: 16px;
+  color: #e8edf7;
+  background: #111e30;
+  border: 1px solid #2c405a;
+  border-radius: 15px;
+  overflow: hidden;
+}
+
+.mi-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.mi-head h3 {
+  margin: 0 0 5px;
+  font-size: 16px;
+}
+
+.mi-head p,
+.mi-note {
+  color: #91a3bd;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.mi-head p {
+  margin: 0;
+}
+
+.mi-head select {
+  padding: 9px;
+  color: #e8edf7;
+  background: #172940;
+  border: 1px solid #344761;
+  border-radius: 9px;
+  font: inherit;
+}
+
+.mi-button {
+  padding: 9px 13px;
+  color: white;
+  background: #1764b2;
+  border: 1px solid #287bc9;
+  border-radius: 9px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mi-note {
+  margin: 10px 0;
+}
+
+.mi-error {
+  color: #ff9ba6;
+}
+
+.mi-chart-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.mi-chart-stats span,
+.mi-fee-grid > div {
+  padding: 10px;
+  color: #bdcbe0;
+  background: #172940;
+  border: 1px solid #293c55;
+  border-radius: 9px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.mi-chart-stats b,
+.mi-fee-grid b {
+  display: block;
+  margin-top: 5px;
+  color: #f1f5fb;
+}
+
+.mi-chart {
+  width: 100%;
+  overflow: hidden;
+  background: #0e1928;
+  border: 1px solid #293c55;
+  border-radius: 10px;
+}
+
+.mi-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.mi-fee-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.mi-fee-grid span {
+  color: #91a3bd;
+  font-size: 11px;
+}
+
+.mi-subtitle {
+  margin: 16px 0 8px;
+  color: #e8edf7;
+  font-size: 14px;
+}
+
+.mi-news {
+  display: block;
+  padding: 11px 0;
+  color: #e8edf7;
+  text-decoration: none;
+  border-bottom: 1px solid #293c55;
+}
+
+.mi-news strong {
+  display: block;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.mi-news small {
+  display: block;
+  margin-top: 5px;
+  color: #91a3bd;
+  font-size: 11px;
+}
+
+.mi-links {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.mi-links a {
+  color: #70b7ff;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.mi-links a:hover,
+.mi-news:hover {
+  color: #70b7ff;
+}
+
 @media (max-width: 600px) {
   .mn-hero {
     padding: 15px;
@@ -490,5 +656,17 @@
 
   .mn-section-head {
     align-items: flex-start;
+  }
+
+  .mi-card {
+    padding: 12px;
+  }
+
+  .mi-head h3 {
+    font-size: 14px;
+  }
+
+  .mi-fee-grid {
+    grid-template-columns: 1fr;
   }
 }
