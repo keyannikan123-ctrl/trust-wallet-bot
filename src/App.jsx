@@ -898,6 +898,7 @@ export default function App() {
     loadingMore={loadingMore}
     hasMore={hasMore}
     marketError={marketError}
+    walletAddress={selectedAddress}
     onRefresh={() => loadMarket(true)}
     onLoadMore={loadMoreMarket}
     favorites={favorites}
