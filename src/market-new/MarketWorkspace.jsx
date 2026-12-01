@@ -8,6 +8,7 @@ import {
 } from '../services/market';
 import './market-new.css';
 import MarketIntelligence from './MarketIntelligence';
+import MarketWalletBalance from './MarketWalletBalance';
 
 function formatPrice(value) {
   if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
@@ -138,6 +139,7 @@ export default function MarketWorkspace({
   favorites = [],
   onToggleFavorite,
   onSetAlert,
+  walletAddress = '',
 }) {
   const [search, setSearch] = useState('');
   const [searchResults, setSearchResults] = useState([]);
@@ -722,6 +724,11 @@ export default function MarketWorkspace({
                   </a>
                 </p>
               )}
+
+              <MarketWalletBalance
+                coin={detailCoin}
+                walletAddress={walletAddress}
+              />
 
               <div className="mn-actions">
                 <button type="button" className="mn-button" onClick={() => onSetAlert && onSetAlert(detailCoin)}>
