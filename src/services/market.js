@@ -555,6 +555,7 @@ export async function searchMarketAssets(query) {
 }
 
 // دریافت جزئیات CoinGecko
+
 async function fetchCoinGeckoDetails(asset) {
   const data = await getJSON(
     `${API}/coins/${encodeURIComponent(asset.coinId)}` +
@@ -565,6 +566,130 @@ async function fetchCoinGeckoDetails(asset) {
     `&developer_data=false` +
     `&sparkline=true`
   );
+
+  const market = data.market_data || {};
+  const links = data.links || {};
+  const platforms = data.platforms || {};
+
+  const isNativeBnb =
+    String(asset.coinId || asset.id || '').toLowerCase() ===
+    'binancecoin';
+
+  const contractEntry = Object.entries(platforms).find(
+    ([, address]) =>
+      typeof address === 'string' && address.trim()
+  );
+
+  const contractChain = contractEntry?.[0] || '';
+  const contractAddress = contractEntry?.[1] || '';
+
+  const sparkline = market.sparkline_7d?.price;
+
+  return {
+    ...asset,
+
+    name: data.name || asset.name,
+    symbol: data.symbol || asset.symbol,
+
+    image:
+      data.image?.large ||
+      data.image?.small ||
+      asset.image,
+
+    current_price:
+      toNumber(market.current_price?.usd) ??
+      asset.current_price ?? null,
+
+    market_cap:
+      toNumber(market.market_cap?.usd) ??
+      asset.market_cap ?? null,
+
+    fully_diluted_valuation:
+      toNumber(market.fully_diluted_valuation?.usd) ??
+      asset.fully_diluted_valuation ?? null,
+
+    total_volume:
+      toNumber(market.total_volume?.usd) ??
+      asset.total_volume ?? null,
+
+    price_change_percentage_24h:
+      toNumber(market.price_change_percentage_24h) ??
+      asset.price_change_percentage_24h ?? null,
+
+    high_24h:
+      toNumber(market.high_24h?.usd) ??
+      asset.high_24h ?? null,
+
+    low_24h:
+      toNumber(market.low_24h?.usd) ??
+      asset.low_24h ?? null,
+
+    ath:
+      toNumber(market.ath?.usd) ??
+      asset.ath ?? null,
+
+    atl:
+      toNumber(market.atl?.usd) ??
+      asset.atl ?? null,
+
+    circulating_supply:
+      toNumber(market.circulating_supply) ??
+      asset.circulating_supply ?? null,
+
+    total_supply:
+      toNumber(market.total_supply) ??
+      asset.total_supply ?? null,
+
+    max_supply:
+      toNumber(market.max_supply) ??
+      asset.max_supply ?? null,
+
+    sparkline_in_7d:
+      Array.isArray(sparkline)
+        ? { price: sparkline }
+        : asset.sparkline_in_7d,
+
+    market_cap_rank:
+      toNumber(data.market_cap_rank) ??
+      asset.market_cap_rank ?? null,
+
+    homepage:
+      Array.isArray(links.homepage)
+        ? links.homepage.find(Boolean) || ''
+        : '',
+
+    whitepaper: links.whitepaper || '',
+
+    chainId: isNativeBnb
+      ? 'bsc'
+      : contractChain || asset.chainId || '',
+
+    network: isNativeBnb
+      ? 'BNB Smart Chain'
+      : contractChain
+        ? getNetworkName(contractChain)
+        : asset.network || '',
+
+    tokenAddress: isNativeBnb
+      ? ''
+      : contractAddress || asset.tokenAddress || '',
+
+    contractAddress: isNativeBnb
+      ? ''
+      : contractAddress || asset.contractAddress || '',
+
+    explorerUrl: isNativeBnb
+      ? 'https://bscscan.com/'
+      : links.blockchain_site?.find(Boolean) ||
+        explorerUrl(contractChain, contractAddress) ||
+        asset.explorerUrl ||
+        '',
+
+    source: 'CoinGecko',
+    dataSource: 'CoinGecko'
+  };
+}
+
 
   const market = data.market_data || {};
   const links = data.links || {};
