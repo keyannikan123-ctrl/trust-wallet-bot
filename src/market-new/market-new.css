@@ -670,3 +670,44 @@
     grid-template-columns: 1fr;
   }
 }
+.mn-wallet-balance {
+  margin-top: 14px;
+  padding: 13px;
+  border: 1px solid #2c5275;
+  border-radius: 11px;
+  background: #12263b;
+}
+
+.mn-wallet-balance > strong {
+  display: block;
+  color: #f1f5fb;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.mn-wallet-balance p {
+  margin: 6px 0;
+  color: #bdcbe0;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.mn-wallet-values {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  color: #dce7f7;
+  font-size: 14px;
+}
+
+.mn-wallet-values b {
+  color: #25c98a;
+}
+
+.mn-wallet-balance small {
+  display: block;
+  margin-top: 8px;
+  color: #91a3bd;
+  font-size: 11px;
+}
