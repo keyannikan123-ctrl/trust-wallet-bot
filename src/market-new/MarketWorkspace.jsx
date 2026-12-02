@@ -1,4 +1,3 @@
-
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   searchMarketAssets,
@@ -57,11 +56,25 @@ function readStored(key, fallback) {
 }
 
 function getNetwork(coin) {
+  const coinId = String(
+    coin?.coinId || coin?.id || ''
+  ).toLowerCase().replace(/^cg:/, '').replace(/^coingecko:/, '');
+
+  if (
+    coin?.isNative === true &&
+    coinId === 'binancecoin'
+  ) {
+    return 'BNB Smart Chain';
+  }
+
   if (coin?.kind === 'dex' || coin?.tokenAddress) {
     return getNetworkName(coin.chainId || coin.network);
   }
+
   if (coin?.kind === 'coingecko') return 'دارایی بازار جهانی';
+
   return coin?.network || coin?.dataSource || 'نامشخص';
+}
 }
 
 function getSource(coin) {
@@ -104,24 +117,42 @@ function getExplorerUrl(coin) {
 function rankSearchResults(items, query) {
   const q = String(query || '').trim().toLowerCase();
 
+  const canonicalIds = {
+    bnb: 'binancecoin',
+    binance: 'binancecoin',
+    'binance coin': 'binancecoin',
+    btc: 'bitcoin',
+    bitcoin: 'bitcoin',
+    eth: 'ethereum',
+    ethereum: 'ethereum',
+  };
+
+  const canonicalId = canonicalIds[q];
+
   return [...items].sort((a, b) => {
-    const aCanonical = a.kind === 'coingecko' && (
-      String(a.coinId || '').toLowerCase() === 'bitcoin' ||
-      String(a.name || '').toLowerCase() === q
-    );
-    const bCanonical = b.kind === 'coingecko' && (
-      String(b.coinId || '').toLowerCase() === 'bitcoin' ||
-      String(b.name || '').toLowerCase() === q
-    );
+    const aCanonical = Boolean(canonicalId) &&
+      a.kind === 'coingecko' &&
+      String(a.coinId || '').toLowerCase() === canonicalId;
+
+    const bCanonical = Boolean(canonicalId) &&
+      b.kind === 'coingecko' &&
+      String(b.coinId || '').toLowerCase() === canonicalId;
 
     if (aCanonical !== bCanonical) return aCanonical ? -1 : 1;
 
-    const aExactName = String(a.name || '').toLowerCase() === q;
-    const bExactName = String(b.name || '').toLowerCase() === q;
-    if (aExactName !== bExactName) return aExactName ? -1 : 1;
+    const aExact =
+      String(a.name || '').toLowerCase() === q ||
+      String(a.symbol || '').toLowerCase() === q;
+
+    const bExact =
+      String(b.name || '').toLowerCase() === q ||
+      String(b.symbol || '').toLowerCase() === q;
+
+    if (aExact !== bExact) return aExact ? -1 : 1;
 
     const aRank = Number(a.market_cap_rank) || Number.MAX_SAFE_INTEGER;
     const bRank = Number(b.market_cap_rank) || Number.MAX_SAFE_INTEGER;
+
     if (aRank !== bRank) return aRank - bRank;
 
     return (Number(b.liquidity) || 0) - (Number(a.liquidity) || 0);
@@ -160,9 +191,7 @@ export default function MarketWorkspace({
 
   const favoriteIds = Array.isArray(favorites)
     ? favorites.map((item) => String(typeof item === 'object' ? item.id : item))
-    : [];
-
-  useEffect(() => {
+    : [];  useEffect(() => {
     try {
       localStorage.setItem('ce-market-history', JSON.stringify(history.slice(0, 8)));
     } catch {}
@@ -269,7 +298,36 @@ export default function MarketWorkspace({
       );
     }
 
-    return sortMarketAssets(result, sortBy);
+    const sorted = sortMarketAssets(result, sortBy);
+
+    const canonicalIds = {
+      bnb: 'binancecoin',
+      binance: 'binancecoin',
+      'binance coin': 'binancecoin',
+      btc: 'bitcoin',
+      bitcoin: 'bitcoin',
+      eth: 'ethereum',
+      ethereum: 'ethereum',
+    };
+
+    const canonicalId = canonicalIds[search.trim().toLowerCase()];
+
+    if (search.trim() && canonicalId) {
+      return sorted.sort((a, b) => {
+        const aCanonical =
+          a.kind === 'coingecko' &&
+          String(a.coinId || '').toLowerCase() === canonicalId;
+
+        const bCanonical =
+          b.kind === 'coingecko' &&
+          String(b.coinId || '').toLowerCase() === canonicalId;
+
+        if (aCanonical !== bCanonical) return aCanonical ? -1 : 1;
+        return 0;
+      });
+    }
+
+    return sorted;
   }, [sourceCoins, resultType, category, favorites, sortBy, search]);
 
   const stats = useMemo(() => {
@@ -550,6 +608,15 @@ export default function MarketWorkspace({
                         }}
                       >
                         {isFavorite(coin) ? '★' : '☆'}
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}                        {isFavorite(coin) ? '★' : '☆'}
                       </button>
                     </td>
                   </tr>
