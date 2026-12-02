@@ -20,44 +20,72 @@ const balanceAbi = [
 ];
 
 export default function MarketWalletBalance({ coin, walletAddress }) {
-  const tokenAddress = coin?.tokenAddress || coin?.contractAddress || '';
+  const tokenAddress =
+    coin?.tokenAddress || coin?.contractAddress || '';
+
   const network = String(
     coin?.chainId || coin?.network || ''
   ).toLowerCase();
 
-  const isBsc = ['bsc', '56', 'binance-smart-chain'].includes(network);
-  const isBnb = String(coin?.symbol || '').toLowerCase() === 'bnb'
-    && !tokenAddress;
+  const isBsc = [
+    'bsc',
+    '56',
+    'binance-smart-chain',
+    'bnb smart chain',
+  ].includes(network);
+
+  const rawCoinId = String(
+    coin?.coinId || coin?.id || ''
+  ).toLowerCase();
+
+  const canonicalCoinId = rawCoinId
+    .replace(/^cg:/, '')
+    .replace(/^coingecko:/, '');
+
+  const isNativeBnb =
+    coin?.isNative === true &&
+    canonicalCoinId === 'binancecoin' &&
+    isBsc &&
+    !tokenAddress;
 
   const native = useBalance({
     address: walletAddress || undefined,
     chainId: 56,
     query: {
-      enabled: Boolean(walletAddress && isBnb),
+      enabled: Boolean(walletAddress && isNativeBnb),
       refetchInterval: 30000,
     },
   });
 
   const decimals = useReadContract({
-    address: isBsc && tokenAddress ? tokenAddress : undefined,
+    address: isBsc && tokenAddress
+      ? tokenAddress
+      : undefined,
     abi: balanceAbi,
     functionName: 'decimals',
     chainId: 56,
     query: {
-      enabled: Boolean(walletAddress && isBsc && tokenAddress),
+      enabled: Boolean(
+        walletAddress && isBsc && tokenAddress
+      ),
     },
   });
 
   const token = useReadContract({
-    address: isBsc && tokenAddress ? tokenAddress : undefined,
+    address: isBsc && tokenAddress
+      ? tokenAddress
+      : undefined,
     abi: balanceAbi,
     functionName: 'balanceOf',
-    args: walletAddress && isBsc && tokenAddress
-      ? [walletAddress]
-      : undefined,
+    args:
+      walletAddress && isBsc && tokenAddress
+        ? [walletAddress]
+        : undefined,
     chainId: 56,
     query: {
-      enabled: Boolean(walletAddress && isBsc && tokenAddress),
+      enabled: Boolean(
+        walletAddress && isBsc && tokenAddress
+      ),
       refetchInterval: 30000,
     },
   });
@@ -68,7 +96,7 @@ export default function MarketWalletBalance({ coin, walletAddress }) {
   let loading = false;
   let error = false;
 
-  if (isBnb) {
+  if (isNativeBnb) {
     loading = native.isLoading;
     error = native.isError;
 
@@ -79,48 +107,66 @@ export default function MarketWalletBalance({ coin, walletAddress }) {
     loading = decimals.isLoading || token.isLoading;
     error = decimals.isError || token.isError;
 
-    if (decimals.data !== undefined && token.data !== undefined) {
-      amount = Number(token.data) / (10 ** Number(decimals.data));
+    if (
+      decimals.data !== undefined &&
+      token.data !== undefined
+    ) {
+      amount =
+        Number(token.data) /
+        (10 ** Number(decimals.data));
     }
   }
 
   const price = Number(coin.current_price);
-  const value = amount !== null && Number.isFinite(price)
-    ? amount * price
-    : null;
 
-  const amountText = amount === null
-    ? '—'
-    : new Intl.NumberFormat('en-US', {
-        maximumFractionDigits: 8,
-      }).format(amount);
+  const value =
+    amount !== null && Number.isFinite(price)
+      ? amount * price
+      : null;
 
-  const valueText = value === null
-    ? '—'
-    : new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency: 'USD',
-        maximumFractionDigits: 2,
-      }).format(value);
+  const amountText =
+    amount === null
+      ? '—'
+      : new Intl.NumberFormat('en-US', {
+          maximumFractionDigits: 8,
+        }).format(amount);
+
+  const valueText =
+    value === null
+      ? '—'
+      : new Intl.NumberFormat('en-US', {
+          style: 'currency',
+          currency: 'USD',
+          maximumFractionDigits: 2,
+        }).format(value);
 
   return (
     <div className="mn-wallet-balance">
       <strong>موجودی این ارز در کیف پول</strong>
 
       {!walletAddress ? (
-        <p>برای دیدن موجودی، ابتدا کیف پول را وصل کنید.</p>
-      ) : !isBnb && !(isBsc && tokenAddress) ? (
         <p>
-          خواندن موجودی فعلاً برای BNB و توکن‌های BNB Smart Chain فعال است.
+          برای دیدن موجودی، ابتدا کیف پول را وصل کنید.
+        </p>
+      ) : !isNativeBnb && !(isBsc && tokenAddress) ? (
+        <p>
+          خواندن موجودی فعلاً برای BNB اصلی و توکن‌های
+          دارای قرارداد در BNB Smart Chain فعال است.
         </p>
       ) : loading ? (
-        <p>در حال خواندن موجودی از بلاک‌چین...</p>
+        <p>
+          در حال خواندن موجودی از بلاک‌چین...
+        </p>
       ) : error ? (
-        <p>خواندن موجودی ناموفق بود؛ اتصال کیف پول و شبکه را بررسی کنید.</p>
+        <p>
+          خواندن موجودی ناموفق بود؛ اتصال کیف پول و
+          شبکه را بررسی کنید.
+        </p>
       ) : (
         <div className="mn-wallet-values">
           <span>
-            {amountText} {String(coin.symbol || '').toUpperCase()}
+            {amountText}{' '}
+            {String(coin.symbol || '').toUpperCase()}
           </span>
           <b>{valueText}</b>
         </div>
