@@ -75,7 +75,6 @@ function getNetwork(coin) {
 
   return coin?.network || coin?.dataSource || 'نامشخص';
 }
-}
 
 function getSource(coin) {
   if (coin?.kind === 'dex') return 'توکن بازار غیرمتمرکز';
