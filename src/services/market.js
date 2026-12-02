@@ -87,8 +87,15 @@ async function getJSON(url, timeoutMs = 18000) {
 
 // تبدیل اطلاعات CoinGecko به ساختار مشترک
 function normalizeCoinGecko(coin) {
+  const coinId = String(coin.id || '').toLowerCase();
+  const isNativeBnb = coinId === 'binancecoin';
+
   return {
     ...coin,
+    isNative: isNativeBnb,
+    chainId: isNativeBnb ? 'bsc' : coin.chainId || '',
+    tokenAddress: isNativeBnb ? '' : coin.tokenAddress || '',
+    contractAddress: isNativeBnb ? '' : coin.contractAddress || '',
 
     id: coin.id,
     kind: 'coingecko',
@@ -128,7 +135,8 @@ function normalizeCoinGecko(coin) {
     sparkline_in_7d:
       coin.sparkline_in_7d || null,
 
-    network: 'CoinGecko',
+    network: isNativeBnb ? 'BNB Smart Chain' : 'CoinGecko',
+    explorerUrl: isNativeBnb ? 'https://bscscan.com/' : coin.explorerUrl || '',
     coinId: coin.id
   };
 }
@@ -377,8 +385,7 @@ async function searchCoinGecko(query) {
       kind: 'coingecko',
       coinId: coin.id,
 
-      source: 'CoinGecko',
-      network: 'CoinGecko'
+      source: 'CoinGecko'
     };
   });
 }
@@ -548,10 +555,38 @@ export async function searchMarketAssets(query) {
     throw new Error('سرویس‌های جستجو در دسترس نیستند');
   }
 
-  return removeDuplicates(
+  const assets = removeDuplicates(
     [...coins, ...tokens],
     q
-  ).slice(0, 100);
+  );
+
+  const canonicalIds = {
+    bnb: 'binancecoin',
+    binance: 'binancecoin',
+    'binance coin': 'binancecoin',
+    btc: 'bitcoin',
+    bitcoin: 'bitcoin',
+    eth: 'ethereum',
+    ethereum: 'ethereum'
+  };
+
+  const canonicalId = canonicalIds[q.toLowerCase()];
+
+  if (canonicalId) {
+    assets.sort((a, b) => {
+      const aCanonical =
+        a.kind === 'coingecko' && a.coinId === canonicalId;
+      const bCanonical =
+        b.kind === 'coingecko' && b.coinId === canonicalId;
+
+      if (aCanonical && !bCanonical) return -1;
+      if (bCanonical && !aCanonical) return 1;
+
+      return 0;
+    });
+  }
+
+  return assets.slice(0, 100);
 }
 
 // دریافت جزئیات CoinGecko
@@ -571,9 +606,12 @@ async function fetchCoinGeckoDetails(asset) {
   const links = data.links || {};
   const platforms = data.platforms || {};
 
-  const isNativeBnb =
-    String(asset.coinId || asset.id || '').toLowerCase() ===
-    'binancecoin';
+  const canonicalCoinId = String(asset.coinId || asset.id || '')
+    .toLowerCase()
+    .replace(/^cg:/, '')
+    .replace(/^coingecko:/, '');
+
+  const isNativeBnb = canonicalCoinId === 'binancecoin';
 
   const contractEntry = Object.entries(platforms).find(
     ([, address]) =>
@@ -587,6 +625,7 @@ async function fetchCoinGeckoDetails(asset) {
 
   return {
     ...asset,
+    isNative: isNativeBnb,
 
     name: data.name || asset.name,
     symbol: data.symbol || asset.symbol,
@@ -689,6 +728,7 @@ async function fetchCoinGeckoDetails(asset) {
     dataSource: 'CoinGecko'
   };
 }
+
 // دریافت جزئیات DexScreener
 async function fetchDexDetails(asset) {
   if (!asset.tokenAddress) return asset;
