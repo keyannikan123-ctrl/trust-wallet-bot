@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+6import React, { useEffect, useMemo, useState } from 'react';
 import {
   searchMarketAssets,
   fetchCoinMarket,
@@ -615,17 +615,7 @@ export default function MarketWorkspace({
             </tbody>
           </table>
         </div>
-      )}                        {isFavorite(coin) ? '★' : '☆'}
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
+      )}                       
       {!search.trim() && category !== 'favorites' && hasMore && (
         <div className="mn-actions">
           <button
