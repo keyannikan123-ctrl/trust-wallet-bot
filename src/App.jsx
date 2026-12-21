@@ -1237,8 +1237,16 @@ export default function App() {
         </>
       )}
 
-      <footer>
-        Crypto Explorer · SmartGlobal · BNB Smart Chain · Read-only
+            <footer>
+        <div>ORBITRA · بازار اطلاعات ارزهای دیجیتال · BNB Smart Chain</div>
+        <nav aria-label="لینک‌های قانونی و همکاری">
+          <a href="/advertise.html">همکاری تبلیغاتی</a>
+          {' · '}
+          <a href="/privacy.html">حریم خصوصی</a>
+          {' · '}
+          <a href="https://github.com/keyannikan123-ctrl/trust-wallet-bot" target="_blank" rel="noopener noreferrer">مخزن پروژه</a>
+        </nav>
+        <small>اطلاعات بازار برای آگاهی عمومی است و توصیهٔ خرید یا فروش نیست.</small>
       </footer>
     </main>
   );
