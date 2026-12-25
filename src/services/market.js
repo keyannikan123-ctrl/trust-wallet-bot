@@ -107,11 +107,9 @@ function normalizeCoinGecko(coin) {
     image: coin.image || '',
 
     current_price: toNumber(coin.current_price),
-
     market_cap: toNumber(coin.market_cap),
     fully_diluted_valuation:
       toNumber(coin.fully_diluted_valuation),
-
     total_volume: toNumber(coin.total_volume),
 
     price_change_percentage_24h:
@@ -359,7 +357,7 @@ async function searchCoinGecko(query) {
       );
     }
   } catch (error) {
-    // نتایج جستجو بدون قیمت نیز قابل نمایش هستند.
+    // نتایج جستجو بدون قیمت نیز قابل نمایش نیستند.
   }
 
   return coins.map(coin => {
@@ -393,8 +391,9 @@ async function searchCoinGecko(query) {
 // جستجوی توکن و قرارداد در DexScreener
 async function searchDexScreener(query) {
   const cleanQuery = String(query || '').trim();
+  const addressQuery = isAddress(cleanQuery);
 
-  const endpoint = isAddress(cleanQuery)
+  const endpoint = addressQuery
     ? `${DEX_API}/tokens/${encodeURIComponent(cleanQuery)}`
     : `${DEX_API}/search?q=${encodeURIComponent(cleanQuery)}`;
 
@@ -404,8 +403,29 @@ async function searchDexScreener(query) {
     ? data.pairs
     : [];
 
+  const q = cleanQuery.toLowerCase();
+
   return pairs
-    .filter(pair => pair.baseToken?.address)
+    .filter(pair => {
+      const address = String(pair.baseToken?.address || '').toLowerCase();
+      const symbol = String(pair.baseToken?.symbol || '').trim().toLowerCase();
+      const name = String(pair.baseToken?.name || '').trim().toLowerCase();
+      const price = toNumber(pair.priceUsd);
+      const liquidity = toNumber(pair.liquidity?.usd) || 0;
+      const volume = toNumber(pair.volume?.h24) || 0;
+
+      if (!address || !price || price <= 0) return false;
+
+      if (addressQuery) {
+        return address === q;
+      }
+
+      if (symbol !== q && name !== q && !name.includes(q)) {
+        return false;
+      }
+
+      return liquidity >= 10000 && volume >= 1000;
+    })
     .map(pair => {
       const address = pair.baseToken.address;
       const chain = pair.chainId || 'unknown';
@@ -536,8 +556,10 @@ export async function searchMarketAssets(query) {
 
   if (!q) return [];
 
+  const addressQuery = isAddress(q);
+
   const results = await Promise.allSettled([
-    searchCoinGecko(q),
+    addressQuery ? Promise.resolve([]) : searchCoinGecko(q),
     searchDexScreener(q)
   ]);
 
@@ -555,8 +577,13 @@ export async function searchMarketAssets(query) {
     throw new Error('سرویس‌های جستجو در دسترس نیستند');
   }
 
+  const pricedCoins = coins.filter(coin =>
+    Number.isFinite(Number(coin.current_price)) &&
+    Number(coin.current_price) > 0
+  );
+
   const assets = removeDuplicates(
-    [...coins, ...tokens],
+    [...pricedCoins, ...tokens],
     q
   );
 
@@ -576,6 +603,7 @@ export async function searchMarketAssets(query) {
     assets.sort((a, b) => {
       const aCanonical =
         a.kind === 'coingecko' && a.coinId === canonicalId;
+
       const bCanonical =
         b.kind === 'coingecko' && b.coinId === canonicalId;
 
@@ -586,11 +614,10 @@ export async function searchMarketAssets(query) {
     });
   }
 
-  return assets.slice(0, 100);
+  return assets.slice(0, addressQuery ? 30 : 40);
 }
 
 // دریافت جزئیات CoinGecko
-
 async function fetchCoinGeckoDetails(asset) {
   const data = await getJSON(
     `${API}/coins/${encodeURIComponent(asset.coinId)}` +
