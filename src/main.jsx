@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { config } from './config.js';
 import './style.css';
 import '../orbitra-polish.css';
+import '../orbitra-search-redesign.css';
 const root = document.getElementById('root');
 
 function showError(error) {
