@@ -1,4 +1,3 @@
-
 const API = 'https://api.coingecko.com/api/v3';
 const DEX_API = 'https://api.dexscreener.com/latest/dex';
 const COINCAP_API = 'https://api.coincap.io/v2';
@@ -266,9 +265,7 @@ async function fetchBinanceMarket() {
       network: 'Binance'
     };
   });
-}
-
-// دریافت بازار و مشخص‌کردن منبع اطلاعات
+}// دریافت بازار و مشخص‌کردن منبع اطلاعات
 export async function fetchMarketCoins(page = 1) {
   const addSource = (items, source) =>
     items.map((item) => ({
@@ -550,6 +547,31 @@ function removeDuplicates(items, query = '') {
   });
 }
 
+// دریافت مستقیم ارزهای اصلی در صورت نبودن در نتیجه جستجو
+async function fetchCanonicalSearchCoin(coinId) {
+  const url =
+    `${API}/coins/markets` +
+    `?vs_currency=usd` +
+    `&ids=${encodeURIComponent(coinId)}` +
+    `&sparkline=true` +
+    `&price_change_percentage=24h`;
+
+  const data = await getJSON(url);
+  if (!Array.isArray(data)) return null;
+
+  const coin = data.find(item => item.id === coinId);
+  if (!coin || !(Number(coin.current_price) > 0)) return null;
+
+  return {
+    ...normalizeCoinGecko(coin),
+    id: `cg:${coinId}`,
+    kind: 'coingecko',
+    coinId,
+    source: 'CoinGecko',
+    dataSource: 'CoinGecko'
+  };
+}
+
 // جستجوی هم‌زمان در CoinGecko و DexScreener
 export async function searchMarketAssets(query) {
   const q = String(query || '').trim();
@@ -582,11 +604,6 @@ export async function searchMarketAssets(query) {
     Number(coin.current_price) > 0
   );
 
-  const assets = removeDuplicates(
-    [...pricedCoins, ...tokens],
-    q
-  );
-
   const canonicalIds = {
     bnb: 'binancecoin',
     binance: 'binancecoin',
@@ -598,6 +615,30 @@ export async function searchMarketAssets(query) {
   };
 
   const canonicalId = canonicalIds[q.toLowerCase()];
+  let canonicalCoin = null;
+
+  // اگر جستجوی معمولی ارز اصلی را پیدا نکرد، آن را مستقیم دریافت کن.
+  if (
+    canonicalId &&
+    !pricedCoins.some(coin =>
+      coin.kind === 'coingecko' && coin.coinId === canonicalId
+    )
+  ) {
+    try {
+      canonicalCoin = await fetchCanonicalSearchCoin(canonicalId);
+    } catch (error) {
+      console.warn('Canonical coin search unavailable:', error);
+    }
+  }
+
+  const assets = removeDuplicates(
+    [
+      ...pricedCoins,
+      ...(canonicalCoin ? [canonicalCoin] : []),
+      ...tokens
+    ],
+    q
+  );
 
   if (canonicalId) {
     assets.sort((a, b) => {
@@ -615,9 +656,7 @@ export async function searchMarketAssets(query) {
   }
 
   return assets.slice(0, addressQuery ? 30 : 40);
-}
-
-// دریافت جزئیات CoinGecko
+}// دریافت جزئیات CoinGecko
 async function fetchCoinGeckoDetails(asset) {
   const data = await getJSON(
     `${API}/coins/${encodeURIComponent(asset.coinId)}` +
