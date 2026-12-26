@@ -1,115 +1,63 @@
-import React, { useEffect, useMemo, useState } from 'react';
+
+import React, { useEffect, useState } from 'react';
 import {
   searchMarketAssets,
   fetchCoinMarket,
-  sortMarketAssets,
   getNetworkName,
 } from '../services/market';
-import './market-new.css';
 import AssetDetailScreen from './AssetDetailScreen';
 
-function formatPrice(value) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
-  const number = Number(value);
+const styles = {
+  shell: { width: '100%', color: '#e8edf7', direction: 'rtl' },
+  panel: { padding: '18px', border: '1px solid #26364d', borderRadius: '16px', background: '#111d2e' },
+  heading: { margin: '0 0 7px', fontSize: '19px', fontWeight: 800 },
+  muted: { margin: '0 0 14px', color: '#91a3bd', fontSize: '12px', lineHeight: 1.8 },
+  searchRow: { display: 'flex', gap: '8px', alignItems: 'stretch' },
+  input: { flex: 1, minWidth: 0, padding: '13px 14px', color: '#f3f6fc', background: '#0c1625', border: '1px solid #344761', borderRadius: '11px', font: 'inherit', fontSize: '14px', outline: 'none' },
+  button: { padding: '11px 14px', color: '#fff', background: '#1764b2', border: '1px solid #287bc9', borderRadius: '10px', font: 'inherit', fontSize: '13px', cursor: 'pointer' },
+  secondary: { color: '#c5d2e5', background: '#17263a', borderColor: '#344761' },
+  message: { marginTop: '12px', padding: '12px', color: '#bdcbe0', background: '#142238', border: '1px solid #2b405b', borderRadius: '10px', fontSize: '12px', lineHeight: 1.8 },
+  result: { display: 'flex', alignItems: 'center', gap: '10px', padding: '12px', marginTop: '9px', border: '1px solid #293c55', borderRadius: '12px', background: '#142238' },
+  coinButton: { flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: '10px', padding: 0, color: 'inherit', textAlign: 'right', background: 'transparent', border: 0, font: 'inherit', cursor: 'pointer' },
+  image: { width: '34px', height: '34px', flexShrink: 0, borderRadius: '50%', objectFit: 'cover', background: '#26364d' },
+  coinName: { display: 'block', color: '#f1f5fb', fontSize: '13px', fontWeight: 750 },
+  coinMeta: { display: 'block', marginTop: '4px', color: '#91a3bd', fontSize: '10px', lineHeight: 1.6, overflowWrap: 'anywhere' },
+  price: { display: 'block', color: '#f1f5fb', fontSize: '12px', direction: 'ltr', textAlign: 'left', whiteSpace: 'nowrap' },
+  star: { padding: '7px', color: '#ffc94d', background: 'transparent', border: 0, fontSize: '20px', cursor: 'pointer' },
+};
+
+function price(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return 'قیمت ناموجود';
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
     currency: 'USD',
-    maximumFractionDigits: number < 1 ? 8 : 2,
-  }).format(number);
-}
-
-function formatCompact(value) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
-  return new Intl.NumberFormat('en-US', {
-    notation: 'compact',
-    maximumFractionDigits: 2,
+    maximumFractionDigits: Number(value) < 1 ? 8 : 2,
   }).format(Number(value));
 }
 
-function formatPercent(value) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
-  const number = Number(value);
-  return `${number > 0 ? '+' : ''}${number.toFixed(2)}%`;
-}
-
-function changeClass(value) {
-  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '';
-  return Number(value) >= 0 ? 'mn-positive' : 'mn-negative';
-}
-
-function coinKey(coin) {
-  if (!coin) return '';
-  if (coin.kind === 'dex' && coin.tokenAddress) {
-    return `dex:${String(coin.chainId || '').toLowerCase()}:${coin.tokenAddress.toLowerCase()}`;
-  }
-  return `coin:${String(coin.coinId || coin.id || '').toLowerCase()}`;
-}
-
-function readStored(key, fallback) {
-  try {
-    const value = JSON.parse(localStorage.getItem(key) || 'null');
-    return Array.isArray(value) ? value : fallback;
-  } catch {
-    return fallback;
-  }
-}
-
-function getNetwork(coin) {
-  const coinId = String(coin?.coinId || coin?.id || '')
-    .toLowerCase()
-    .replace(/^cg:/, '')
-    .replace(/^coingecko:/, '');
-
-  if (coin?.isNative === true && coinId === 'binancecoin') {
-    return 'BNB Smart Chain';
-  }
-  if (coin?.kind === 'dex' || coin?.tokenAddress) {
-    return getNetworkName(coin.chainId || coin.network);
-  }
-  if (coin?.kind === 'coingecko') return 'دارایی بازار جهانی';
-  return coin?.network || coin?.dataSource || 'نامشخص';
-}
-
-function getSource(coin) {
-  if (coin?.kind === 'dex') return 'توکن بازار غیرمتمرکز';
-  if (coin?.kind === 'coingecko') return 'CoinGecko';
-  return coin?.dataSource || coin?.source || 'منبع نامشخص';
+function networkOf(coin) {
+  const id = String(coin?.coinId || coin?.id || '').toLowerCase().replace(/^cg:/, '');
+  if (id === 'binancecoin' || coin?.isNative === true) return 'BNB Smart Chain · ارز اصلی';
+  if (coin?.kind === 'dex' || coin?.tokenAddress) return getNetworkName(coin.chainId || coin.network);
+  if (coin?.kind === 'coingecko') return 'بازار جهانی';
+  return coin?.network || coin?.dataSource || 'شبکه نامشخص';
 }
 
 function shortAddress(address) {
   if (!address) return '';
   const value = String(address);
-  if (value.length < 16) return value;
-  return `${value.slice(0, 8)}...${value.slice(-6)}`;
+  return value.length > 18 ? value.slice(0, 9) + '…' + value.slice(-6) : value;
 }
 
-function getExplorerUrl(coin) {
-  const address = coin?.tokenAddress || coin?.contractAddress;
-  if (!address) return '';
-
-  const network = String(coin.chainId || '').toLowerCase();
-  const explorers = {
-    ethereum: 'https://etherscan.io/token/',
-    bsc: 'https://bscscan.com/token/',
-    'binance-smart-chain': 'https://bscscan.com/token/',
-    polygon: 'https://polygonscan.com/token/',
-    arbitrum: 'https://arbiscan.io/token/',
-    optimism: 'https://optimistic.etherscan.io/token/',
-    base: 'https://basescan.org/token/',
-    avalanche: 'https://snowtrace.io/token/',
-    solana: 'https://solscan.io/token/',
-    fantom: 'https://ftmscan.com/token/',
-    tron: 'https://tronscan.org/#/token20/',
-  };
-
-  return explorers[network]
-    ? explorers[network] + encodeURIComponent(address)
-    : '';
+function coinKey(coin) {
+  if (coin?.kind === 'dex' && coin.tokenAddress) {
+    return 'dex:' + String(coin.chainId || '').toLowerCase() + ':' + coin.tokenAddress.toLowerCase();
+  }
+  return 'coin:' + String(coin?.coinId || coin?.id || '').toLowerCase();
 }
 
-function rankSearchResults(items, query) {
-  const q = String(query || '').trim().toLowerCase();
-  const canonicalIds = {
+function rankResults(items, query) {
+  const canonical = {
     bnb: 'binancecoin',
     binance: 'binancecoin',
     'binance coin': 'binancecoin',
@@ -117,111 +65,72 @@ function rankSearchResults(items, query) {
     bitcoin: 'bitcoin',
     eth: 'ethereum',
     ethereum: 'ethereum',
-  };
-  const canonicalId = canonicalIds[q];
+  }[String(query).trim().toLowerCase()];
 
   return [...items].sort((a, b) => {
-    const aCanonical = Boolean(canonicalId) &&
-      a.kind === 'coingecko' &&
-      String(a.coinId || '').toLowerCase() === canonicalId;
-    const bCanonical = Boolean(canonicalId) &&
-      b.kind === 'coingecko' &&
-      String(b.coinId || '').toLowerCase() === canonicalId;
+    const aMain = Boolean(canonical && a.kind === 'coingecko' && a.coinId === canonical);
+    const bMain = Boolean(canonical && b.kind === 'coingecko' && b.coinId === canonical);
+    if (aMain !== bMain) return aMain ? -1 : 1;
 
-    if (aCanonical !== bCanonical) return aCanonical ? -1 : 1;
-
-    const aExact =
-      String(a.name || '').toLowerCase() === q ||
-      String(a.symbol || '').toLowerCase() === q;
-    const bExact =
-      String(b.name || '').toLowerCase() === q ||
-      String(b.symbol || '').toLowerCase() === q;
-
+    const q = String(query).trim().toLowerCase();
+    const aExact = String(a.name || '').toLowerCase() === q || String(a.symbol || '').toLowerCase() === q;
+    const bExact = String(b.name || '').toLowerCase() === q || String(b.symbol || '').toLowerCase() === q;
     if (aExact !== bExact) return aExact ? -1 : 1;
 
-    const aRank = Number(a.market_cap_rank) || Number.MAX_SAFE_INTEGER;
-    const bRank = Number(b.market_cap_rank) || Number.MAX_SAFE_INTEGER;
-    if (aRank !== bRank) return aRank - bRank;
-
-    return (Number(b.liquidity) || 0) - (Number(a.liquidity) || 0);
+    return (Number(a.market_cap_rank) || Infinity) - (Number(b.market_cap_rank) || Infinity);
   });
 }
 
 export default function MarketWorkspace({
-  coins = [],
   loading = false,
-  loadingMore = false,
-  hasMore = true,
   marketError = '',
   onRefresh,
-  onLoadMore,
   favorites = [],
   onToggleFavorite,
   onSetAlert,
   walletAddress = '',
 }) {
   const [search, setSearch] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
-  const [sortBy, setSortBy] = useState('market_cap');
-  const [category, setCategory] = useState('all');
-  const [resultType, setResultType] = useState('all');
+  const [results, setResults] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [searchError, setSearchError] = useState('');
   const [selectedCoin, setSelectedCoin] = useState(null);
   const [details, setDetails] = useState(null);
-  const [searching, setSearching] = useState(false);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [searchError, setSearchError] = useState('');
-  const [history, setHistory] = useState(() =>
-    readStored('ce-market-history', []).slice(0, 8)
-  );
-  const [compareCoins, setCompareCoins] = useState(() =>
-    readStored('ce-market-compare', []).slice(0, 3)
-  );
-
-  const favoriteIds = Array.isArray(favorites)
-    ? favorites.map((item) => String(typeof item === 'object' ? item.id : item))
-    : [];
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('ce-market-history', JSON.stringify(history.slice(0, 8)));
-    } catch {}
-  }, [history]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem('ce-market-compare', JSON.stringify(compareCoins.slice(0, 3)));
-    } catch {}
-  }, [compareCoins]);
 
   useEffect(() => {
     const query = search.trim();
 
     if (!query) {
-      setSearchResults([]);
+      setResults([]);
       setSearching(false);
       setSearchError('');
-      setResultType('all');
       return undefined;
     }
 
     let active = true;
+
     const timer = setTimeout(async () => {
       setSearching(true);
       setSearchError('');
+
       try {
-        const result = await searchMarketAssets(query);
+        const found = await searchMarketAssets(query);
+
         if (active) {
           const unique = new Map();
-          (Array.isArray(result) ? result : []).forEach((coin) => {
+
+          (Array.isArray(found) ? found : []).forEach((coin) => {
             const key = coinKey(coin);
             if (key && !unique.has(key)) unique.set(key, coin);
           });
-          setSearchResults(rankSearchResults([...unique.values()], query));
+
+          setResults(rankResults([...unique.values()], query).slice(0, 20));
         }
       } catch {
         if (active) {
-          setSearchResults([]);
-          setSearchError('جست‌وجو انجام نشد. اتصال اینترنت یا منبع داده را بررسی کنید.');
+          setResults([]);
+          setSearchError('جست‌وجو انجام نشد. اتصال اینترنت یا منبع اطلاعات را بررسی کنید.');
         }
       } finally {
         if (active) setSearching(false);
@@ -246,8 +155,8 @@ export default function MarketWorkspace({
     setDetails(null);
 
     fetchCoinMarket(selectedCoin)
-      .then((result) => {
-        if (active) setDetails(result || selectedCoin);
+      .then((value) => {
+        if (active) setDetails(value || selectedCoin);
       })
       .catch(() => {
         if (active) setDetails(selectedCoin);
@@ -261,70 +170,16 @@ export default function MarketWorkspace({
     };
   }, [selectedCoin]);
 
-  const sourceCoins = search.trim() ? searchResults : coins;
-
-  const visibleCoins = useMemo(() => {
-    let result = [...sourceCoins];
-
-    if (search.trim() && resultType === 'ranked') {
-      result = result.filter((coin) => coin.kind === 'coingecko');
-    } else if (search.trim() && resultType === 'tokens') {
-      result = result.filter((coin) => coin.kind === 'dex');
-    }
-
-    if (category === 'favorites') {
-      result = result.filter((coin) => favoriteIds.includes(String(coin.id)));
-    } else if (category === 'gainers') {
-      result = result.filter((coin) => Number(coin.price_change_percentage_24h) > 0);
-    } else if (category === 'losers') {
-      result = result.filter((coin) => Number(coin.price_change_percentage_24h) < 0);
-    }
-
-    const sorted = sortMarketAssets(result, sortBy);
-    const canonicalIds = {
-      bnb: 'binancecoin',
-      binance: 'binancecoin',
-      'binance coin': 'binancecoin',
-      btc: 'bitcoin',
-      bitcoin: 'bitcoin',
-      eth: 'ethereum',
-      ethereum: 'ethereum',
-    };
-    const canonicalId = canonicalIds[search.trim().toLowerCase()];
-
-    if (search.trim() && canonicalId) {
-      return sorted.sort((a, b) => {
-        const aCanonical = a.kind === 'coingecko' &&
-          String(a.coinId || '').toLowerCase() === canonicalId;
-        const bCanonical = b.kind === 'coingecko' &&
-          String(b.coinId || '').toLowerCase() === canonicalId;
-        if (aCanonical !== bCanonical) return aCanonical ? -1 : 1;
-        return 0;
-      });
-    }
-    return sorted;
-  }, [sourceCoins, resultType, category, favorites, sortBy, search]);
-
-  const stats = useMemo(() => {
-    const gainers = coins.filter((coin) =>
-      Number(coin.price_change_percentage_24h) > 0
-    ).length;
-    const losers = coins.filter((coin) =>
-      Number(coin.price_change_percentage_24h) < 0
-    ).length;
-    return { total: coins.length, gainers, losers };
-  }, [coins]);
+  const favoriteIds = Array.isArray(favorites)
+    ? favorites.map((item) => String(typeof item === 'object' ? item.id : item))
+    : [];
 
   const detailCoin = details || selectedCoin;
-  const selectedNetwork = getNetwork(detailCoin);
 
-  function selectCoin(coin) {
-    setSelectedCoin(coin);
-    const key = coinKey(coin);
-    setHistory((old) => [
-      coin,
-      ...old.filter((item) => coinKey(item) !== key),
-    ].slice(0, 8));
+  function clearSearch() {
+    setSearch('');
+    setResults([]);
+    setSearchError('');
   }
 
   function toggleFavorite(coin) {
@@ -333,352 +188,155 @@ export default function MarketWorkspace({
     }
   }
 
-  function isFavorite(coin) {
-    return favoriteIds.includes(String(coin?.id));
-  }
-
-  function isCompared(coin) {
-    return compareCoins.some((item) => coinKey(item) === coinKey(coin));
-  }
-
-  function toggleCompare(coin) {
-    setCompareCoins((old) => {
-      const exists = old.some((item) => coinKey(item) === coinKey(coin));
-      if (exists) return old.filter((item) => coinKey(item) !== coinKey(coin));
-      if (old.length >= 3) return old;
-      return [...old, coin];
-    });
-  }
-
-  function clearCompare() {
-    setCompareCoins([]);
-  }
-
-  function clearSearch() {
-    setSearch('');
-    setSearchResults([]);
-    setSearchError('');
-    setResultType('all');
+  if (selectedCoin) {
+    return (
+      <AssetDetailScreen
+        coin={detailCoin}
+        loading={detailLoading}
+        walletAddress={walletAddress}
+        network={networkOf(detailCoin)}
+        onBack={() => setSelectedCoin(null)}
+        onSetAlert={onSetAlert}
+        isFavorite={favoriteIds.includes(String(detailCoin?.id))}
+        onToggleFavorite={() => toggleFavorite(detailCoin)}
+      />
+    );
   }
 
   return (
-    <section className="mn-market" dir="rtl">
-      <div className="mn-hero">
-        <h2>ORBITRA | بازار هوشمند ارزهای دیجیتال</h2>
-        <p>
-          قیمت‌ها، ارزش بازار، حجم معاملات، دارایی‌های جهانی و توکن‌های شبکه‌های بلاک‌چین را بررسی کن.
-          اطلاعات فقط از منابع عمومی دریافت می‌شود.
+    <section style={styles.shell}>
+      <div style={styles.panel}>
+        <h2 style={styles.heading}>ORBITRA | جستجوی ارز دیجیتال</h2>
+
+        <p style={styles.muted}>
+          نام، نماد یا آدرس قرارداد ارز را بنویس.
+          فقط نتیجه‌های جست‌وجو نمایش داده می‌شوند.
+          برای دیدن جزئیات، روی ارز بزن.
         </p>
-      </div>
 
-      <div className="mn-stats">
-        <div className="mn-stat">
-          <span>دارایی‌های بارگذاری‌شده</span>
-          <strong>{stats.total}</strong>
+        <div style={styles.searchRow}>
+          <input
+            style={styles.input}
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="مثلاً BNB، Bitcoin یا آدرس قرارداد..."
+            aria-label="جستجوی ارز"
+          />
+
+          {search && (
+            <button
+              type="button"
+              style={{ ...styles.button, ...styles.secondary }}
+              onClick={clearSearch}
+            >
+              پاک‌کردن
+            </button>
+          )}
         </div>
-        <div className="mn-stat">
-          <span>ارزهای صعودی</span>
-          <strong className="mn-positive">{stats.gainers}</strong>
-        </div>
-        <div className="mn-stat">
-          <span>ارزهای نزولی</span>
-          <strong className="mn-negative">{stats.losers}</strong>
-        </div>
-      </div>
 
-      <div className="mn-toolbar">
-        <input
-          className="mn-search"
-          type="search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="نام، نماد یا آدرس قرارداد را جست‌وجو کن..."
-          aria-label="جست‌وجوی ارز"
-        />
-        {search && (
-          <button type="button" className="mn-button secondary" onClick={clearSearch}>
-            پاک‌کردن
-          </button>
-        )}
-        <select
-          className="mn-select"
-          value={sortBy}
-          onChange={(event) => setSortBy(event.target.value)}
-          aria-label="مرتب‌سازی"
-        >
-          <option value="market_cap">بیشترین ارزش بازار</option>
-          <option value="price">بیشترین قیمت</option>
-          <option value="change">بیشترین تغییرات</option>
-          <option value="volume">بیشترین حجم معاملات</option>
-          <option value="name">ترتیب نام</option>
-        </select>
-      </div>
-
-      {search.trim() && (
-        <div className="mn-chips">
-          <button type="button" className={`mn-chip ${resultType === 'all' ? 'active' : ''}`} onClick={() => setResultType('all')}>
-            همه نتایج
-          </button>
-          <button type="button" className={`mn-chip ${resultType === 'ranked' ? 'active' : ''}`} onClick={() => setResultType('ranked')}>
-            ارزهای بازار جهانی
-          </button>
-          <button type="button" className={`mn-chip ${resultType === 'tokens' ? 'active' : ''}`} onClick={() => setResultType('tokens')}>
-            توکن‌های هم‌نماد
-          </button>
-        </div>
-      )}
-
-      <div className="mn-chips">
-        <button type="button" className={`mn-chip ${category === 'all' ? 'active' : ''}`} onClick={() => setCategory('all')}>همه ارزها</button>
-        <button type="button" className={`mn-chip ${category === 'favorites' ? 'active' : ''}`} onClick={() => setCategory('favorites')}>علاقه‌مندی‌ها</button>
-        <button type="button" className={`mn-chip ${category === 'gainers' ? 'active' : ''}`} onClick={() => setCategory('gainers')}>صعودی‌ها</button>
-        <button type="button" className={`mn-chip ${category === 'losers' ? 'active' : ''}`} onClick={() => setCategory('losers')}>نزولی‌ها</button>
-      </div>
-
-      <div className="mn-actions">
-        <button
-          type="button"
-          className="mn-button secondary"
-          onClick={() => onRefresh && onRefresh()}
-          disabled={loading}
-        >
-          {loading ? 'در حال دریافت...' : 'تازه‌سازی بازار'}
-        </button>
-      </div>
-
-      {loading && coins.length === 0 && (
-        <div className="mn-message">در حال دریافت اطلاعات بازار...</div>
-      )}
-      {marketError && (
-        <div className="mn-message mn-error">
-          {marketError}
-          <p>اگر اطلاعات قبلی نمایش داده می‌شود، ممکن است تازه نباشد.</p>
-        </div>
-      )}
-      {searchError && <div className="mn-message mn-error">{searchError}</div>}
-      {searching && <div className="mn-message">در حال جست‌وجوی منابع بازار...</div>}
-
-      {!searching && !loading && visibleCoins.length === 0 && (
-        <div className="mn-message">
-          هیچ دارایی مطابق جست‌وجو یا دسته انتخاب‌شده پیدا نشد.
-        </div>
-      )}
-
-      {visibleCoins.length > 0 && (
-        <div className="mn-table-wrap">
-          <table className="mn-table">
-            <thead>
-              <tr>
-                <th>ارز / شبکه</th>
-                <th>قیمت</th>
-                <th>تغییر ۲۴ ساعته</th>
-                <th>ارزش بازار</th>
-                <th>حجم معاملات</th>
-                <th>مقایسه</th>
-                <th>علاقه‌مندی</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleCoins.map((coin) => {
-                const address = coin.tokenAddress || coin.contractAddress;
-                const explorer = getExplorerUrl(coin);
-                return (
-                  <tr
-                    key={coinKey(coin)}
-                    onClick={() => selectCoin(coin)}
-                    className={selectedCoin && coinKey(selectedCoin) === coinKey(coin) ? 'selected' : ''}
-                  >
-                    <td>
-                      <div className="mn-asset">
-                        {coin.image ? (
-                          <img
-                            src={coin.image}
-                            alt=""
-                            loading="lazy"
-                            onError={(event) => { event.currentTarget.style.display = 'none'; }}
-                          />
-                        ) : <span>◈</span>}
-                        <div className="mn-asset-name">
-                          <strong>{coin.name}</strong>
-                          <small>{String(coin.symbol || '').toUpperCase()}</small>
-                          <small>{getNetwork(coin)}</small>
-                          {coin.kind === 'dex' && (
-                            <small className="mn-muted">
-                              توکن هم‌نماد · {shortAddress(address)}
-                              {explorer && (
-                                <>
-                                  {' · '}
-                                  <a
-                                    href={explorer}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    onClick={(event) => event.stopPropagation()}
-                                  >
-                                    مرورگر قرارداد
-                                  </a>
-                                </>
-                              )}
-                            </small>
-                          )}
-                          <small className="mn-muted">{getSource(coin)}</small>
-                        </div>
-                      </div>
-                    </td>
-                    <td>{formatPrice(coin.current_price)}</td>
-                    <td className={changeClass(coin.price_change_percentage_24h)}>
-                      {formatPercent(coin.price_change_percentage_24h)}
-                    </td>
-                    <td>{formatCompact(coin.market_cap)}</td>
-                    <td>{formatCompact(coin.total_volume)}</td>
-                    <td>
-                      <button
-                        type="button"
-                        className={`mn-compare-button ${isCompared(coin) ? 'active' : ''}`}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          toggleCompare(coin);
-                        }}
-                      >
-                        {isCompared(coin) ? 'انتخاب شد' : compareCoins.length >= 3 ? 'حداکثر ۳' : 'مقایسه'}
-                      </button>
-                    </td>
-                    <td>
-                      <button
-                        type="button"
-                        className={`mn-star ${isFavorite(coin) ? 'active' : ''}`}
-                        aria-label="علاقه‌مندی"
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          toggleFavorite(coin);
-                        }}
-                      >
-                        {isFavorite(coin) ? '★' : '☆'}
-                      </button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {!search.trim() && category !== 'favorites' && hasMore && (
-        <div className="mn-actions">
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
           <button
             type="button"
-            className="mn-button"
-            onClick={() => onLoadMore && onLoadMore()}
-            disabled={loadingMore || loading}
+            style={{ ...styles.button, ...styles.secondary }}
+            onClick={() => onRefresh && onRefresh()}
+            disabled={loading}
           >
-            {loadingMore ? 'در حال بارگذاری...' : 'بارگذاری ارزهای بیشتر'}
+            {loading ? 'در حال تازه‌سازی…' : 'تازه‌سازی قیمت‌ها'}
           </button>
+
+          <span style={{ ...styles.muted, margin: 'auto 0' }}>
+            جست‌وجو در بازار جهانی و توکن‌های شبکه‌ها
+          </span>
+        </div>
+      </div>
+
+      {marketError && <div style={styles.message}>{marketError}</div>}
+
+      {searching && <div style={styles.message}>در حال جست‌وجو…</div>}
+
+      {searchError && <div style={styles.message}>{searchError}</div>}
+
+      {!search.trim() && (
+        <div style={styles.message}>
+          برای شروع، نام یا نماد یک ارز را بنویس؛
+          فهرست طولانی ارزها دیگر در این صفحه نمایش داده نمی‌شود.
         </div>
       )}
 
-      <div className="mn-history">
-        <div className="mn-section-head">
-          <h3>آخرین بازدیدها</h3>
-          <span>{history.length} ارز</span>
+      {search.trim() && !searching && !searchError && results.length === 0 && (
+        <div style={styles.message}>
+          نتیجه‌ای پیدا نشد. نام، نماد یا آدرس قرارداد را بررسی کن.
         </div>
-        {history.length === 0 ? (
-          <p className="mn-muted">با انتخاب یک ارز، تاریخچه بازدید در این بخش ثبت می‌شود.</p>
-        ) : (
-          <div className="mn-history-list">
-            {history.map((coin) => (
-              <button
-                type="button"
-                key={coinKey(coin)}
-                className="mn-history-item"
-                onClick={() => selectCoin(coin)}
-              >
-                <strong>{coin.name}</strong>
-                <span>{String(coin.symbol || '').toUpperCase()}</span>
-                <small>{formatPrice(coin.current_price)}</small>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+      )}
 
-      <div className="mn-compare">
-        <div className="mn-section-head">
-          <h3>مقایسه ارزها</h3>
-          <span>{compareCoins.length} از ۳</span>
-        </div>
-        <p className="mn-muted">
-          حداکثر سه دارایی را از جدول انتخاب کن. هر توکن با شبکه و هویت مستقل خود مقایسه می‌شود.
+      {results.map((coin) => {
+        const address = coin.tokenAddress || coin.contractAddress || '';
+        const favorite = favoriteIds.includes(String(coin.id));
+
+        return (
+          <article key={coinKey(coin)} style={styles.result}>
+            <button
+              type="button"
+              style={styles.coinButton}
+              onClick={() => setSelectedCoin(coin)}
+            >
+              {coin.image ? (
+                <img
+                  src={coin.image}
+                  alt=""
+                  loading="lazy"
+                  style={styles.image}
+                  onError={(event) => {
+                    event.currentTarget.style.display = 'none';
+                  }}
+                />
+              ) : (
+                <span style={{ ...styles.image, display: 'grid', placeItems: 'center' }}>
+                  ◈
+                </span>
+              )}
+
+              <span style={{ minWidth: 0, flex: 1 }}>
+                <strong style={styles.coinName}>
+                  {coin.name} · {String(coin.symbol || '').toUpperCase()}
+                </strong>
+
+                <small style={styles.coinMeta}>
+                  {networkOf(coin)}
+                  {address ? ' · قرارداد: ' + shortAddress(address) : ''}
+                </small>
+
+                <small style={styles.coinMeta}>
+                  {coin.kind === 'dex'
+                    ? 'توکن مستقل · بررسی شبکه و قرارداد'
+                    : 'دارایی بازار جهانی'}
+                  {coin.market_cap_rank ? ' · رتبه #' + coin.market_cap_rank : ''}
+                </small>
+              </span>
+
+              <strong style={styles.price}>
+                {price(coin.current_price)}
+              </strong>
+            </button>
+
+            <button
+              type="button"
+              style={styles.star}
+              aria-label="افزودن به علاقه‌مندی‌ها"
+              onClick={() => toggleFavorite(coin)}
+            >
+              {favorite ? '★' : '☆'}
+            </button>
+          </article>
+        );
+      })}
+
+      {results.length > 0 && (
+        <p style={{ ...styles.muted, marginTop: '12px' }}>
+          برای دیدن قیمت‌ها، مشخصات، شبکه و آدرس قرارداد، یک ارز را انتخاب کن.
         </p>
-        {compareCoins.length > 0 && (
-          <>
-            <div className="mn-table-wrap">
-              <table className="mn-table mn-compare-table">
-                <thead>
-                  <tr>
-                    <th>مشخصات</th>
-                    {compareCoins.map((coin) => (
-                      <th key={coinKey(coin)}>{coin.symbol}</th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>نام</td>
-                    {compareCoins.map((coin) => <td key={coinKey(coin)}>{coin.name}</td>)}
-                  </tr>
-                  <tr>
-                    <td>شبکه / نوع</td>
-                    {compareCoins.map((coin) => <td key={coinKey(coin)}>{getNetwork(coin)}</td>)}
-                  </tr>
-                  <tr>
-                    <td>قیمت</td>
-                    {compareCoins.map((coin) => <td key={coinKey(coin)}>{formatPrice(coin.current_price)}</td>)}
-                  </tr>
-                  <tr>
-                    <td>تغییر ۲۴ ساعته</td>
-                    {compareCoins.map((coin) => (
-                      <td key={coinKey(coin)} className={changeClass(coin.price_change_percentage_24h)}>
-                        {formatPercent(coin.price_change_percentage_24h)}
-                      </td>
-                    ))}
-                  </tr>
-                  <tr>
-                    <td>ارزش بازار</td>
-                    {compareCoins.map((coin) => <td key={coinKey(coin)}>{formatCompact(coin.market_cap)}</td>)}
-                  </tr>
-                  <tr>
-                    <td>حجم معاملات</td>
-                    {compareCoins.map((coin) => <td key={coinKey(coin)}>{formatCompact(coin.total_volume)}</td>)}
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <div className="mn-actions">
-              <button type="button" className="mn-button secondary" onClick={clearCompare}>
-                پاک‌کردن مقایسه
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-
-      {selectedCoin && (
-        <AssetDetailScreen
-          coin={detailCoin}
-          loading={detailLoading}
-          walletAddress={walletAddress}
-          network={selectedNetwork}
-          onBack={() => setSelectedCoin(null)}
-          onSetAlert={onSetAlert}
-          isFavorite={isFavorite(detailCoin)}
-          onToggleFavorite={toggleFavorite}
-        />
       )}
-
-      <p className="mn-muted">
-        اطلاعات بازار ممکن است با تأخیر یا محدودیت منبع نمایش داده شود.
-        این ابزار برای بررسی اطلاعات است و توصیه خرید یا فروش نیست.
-      </p>
     </section>
   );
 }
