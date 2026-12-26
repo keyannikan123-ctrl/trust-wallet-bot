@@ -757,7 +757,10 @@ async function fetchCoinGeckoDetails(asset) {
     market_cap_rank:
       toNumber(data.market_cap_rank) ??
       asset.market_cap_rank ?? null,
-
+description:
+  typeof data.description?.en === 'string'
+    ? data.description.en
+    : '',
     homepage:
       Array.isArray(links.homepage)
         ? links.homepage.find(Boolean) || ''
