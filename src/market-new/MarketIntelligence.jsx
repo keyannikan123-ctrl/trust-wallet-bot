@@ -100,19 +100,26 @@ function PriceChart({ coin }) {
 
     setStatus('loading');
 
-    const url =
-      `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(coinId)}/market_chart` +
-      `?vs_currency=usd&days=${selectedPeriod.days}`;
+    async function loadChart() {
+      try {
+        const url =
+          `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(coinId)}/market_chart` +
+          `?vs_currency=usd&days=${selectedPeriod.days}`;
 
-    fetch(url)
-      .then((response) => {
-        if (!response.ok) throw new Error('Chart unavailable');
-        return response.json();
-      })
-      .then((data) => {
-        if (!active) return;
+        let rows = [];
 
-        let rows = Array.isArray(data?.prices) ? data.prices : [];
+        try {
+          const response = await fetch(url);
+
+          if (!response.ok) {
+            throw new Error('CoinGecko chart unavailable');
+          }
+
+          const data = await response.json();
+          rows = Array.isArray(data?.prices) ? data.prices : [];
+        } catch {
+          rows = [];
+        }
 
         rows = rows.filter((row) =>
           Array.isArray(row) &&
@@ -128,23 +135,63 @@ function PriceChart({ coin }) {
           rows = rows.filter((row) => Number(row[0]) >= cutoff);
         }
 
+        // منبع پشتیبان نمودار BNB اصلی
+        if (rows.length < 2 && coinId === 'binancecoin') {
+          const intervals = {
+            '1h': { interval: '1m', limit: 60 },
+            '4h': { interval: '5m', limit: 48 },
+            '1d': { interval: '15m', limit: 96 },
+            '1w': { interval: '1h', limit: 168 },
+            '1m': { interval: '4h', limit: 180 },
+            '1y': { interval: '1d', limit: 365 },
+          };
+
+          const config = intervals[period];
+
+          const backupUrl =
+            `https://api.binance.com/api/v3/klines?symbol=BNBUSDT` +
+            `&interval=${config.interval}&limit=${config.limit}`;
+
+          const backupResponse = await fetch(backupUrl);
+
+          if (!backupResponse.ok) {
+            throw new Error('Binance chart unavailable');
+          }
+
+          const candles = await backupResponse.json();
+
+          rows = Array.isArray(candles)
+            ? candles.map((candle) => [
+                Number(candle[0]),
+                Number(candle[4]),
+              ])
+            : [];
+        }
+
+        if (!active) return;
+
         setPoints(rows);
         setStatus(rows.length >= 2 ? 'ready' : 'empty');
-      })
-      .catch(() => {
+      } catch {
         if (active) {
           setPoints([]);
           setStatus('error');
         }
-      });
+      }
+    }
 
-    return () => { active = false; };
+    loadChart();
+
+    return () => {
+      active = false;
+    };
   }, [
     coinId,
     supported,
     selectedPeriod.days,
     selectedPeriod.hours,
     coin,
+    period,
   ]);
 
   const chart = useMemo(() => {
@@ -216,7 +263,7 @@ function PriceChart({ coin }) {
       <div className="mi-head mi-chart-heading">
         <div>
           <h3>نمودار قیمت</h3>
-          <p>تاریخچه واقعی قیمت · منبع: CoinGecko</p>
+          <p>تاریخچه واقعی قیمت · CoinGecko و پشتیبان Binance برای BNB</p>
         </div>
       </div>
 
