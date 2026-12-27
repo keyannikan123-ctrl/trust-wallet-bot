@@ -656,7 +656,7 @@ export async function searchMarketAssets(query) {
   }
 
   return assets.slice(0, addressQuery ? 30 : 40);
-
+}
 // دریافت جزئیات CoinGecko
 async function fetchCoinGeckoDetails(asset) {
   const data = await getJSON(
