@@ -656,7 +656,8 @@ export async function searchMarketAssets(query) {
   }
 
   return assets.slice(0, addressQuery ? 30 : 40);
-}// دریافت جزئیات CoinGecko
+
+// دریافت جزئیات CoinGecko
 async function fetchCoinGeckoDetails(asset) {
   const data = await getJSON(
     `${API}/coins/${encodeURIComponent(asset.coinId)}` +
@@ -684,8 +685,24 @@ async function fetchCoinGeckoDetails(asset) {
       typeof address === 'string' && address.trim()
   );
 
-  const contractChain = contractEntry?.[0] || '';
-  const contractAddress = contractEntry?.[1] || '';
+  const selectedAddress =
+    asset.tokenAddress ||
+    asset.contractAddress ||
+    '';
+
+  const selectedChain =
+    asset.chainId ||
+    '';
+
+  const contractChain =
+    selectedAddress
+      ? selectedChain
+      : contractEntry?.[0] || selectedChain;
+
+  const contractAddress =
+    selectedAddress ||
+    contractEntry?.[1] ||
+    '';
 
   const sparkline = market.sparkline_7d?.price;
 
@@ -757,10 +774,12 @@ async function fetchCoinGeckoDetails(asset) {
     market_cap_rank:
       toNumber(data.market_cap_rank) ??
       asset.market_cap_rank ?? null,
-description:
-  typeof data.description?.en === 'string'
-    ? data.description.en
-    : '',
+
+    description:
+      typeof data.description?.en === 'string'
+        ? data.description.en
+        : '',
+
     homepage:
       Array.isArray(links.homepage)
         ? links.homepage.find(Boolean) || ''
@@ -770,34 +789,33 @@ description:
 
     chainId: isNativeBnb
       ? 'bsc'
-      : contractChain || asset.chainId || '',
+      : contractChain,
 
     network: isNativeBnb
       ? 'BNB Smart Chain'
-      : contractChain
-        ? getNetworkName(contractChain)
-        : asset.network || '',
+      : selectedAddress
+        ? asset.network || getNetworkName(contractChain)
+        : contractChain
+          ? getNetworkName(contractChain)
+          : asset.network || '',
 
-    tokenAddress: isNativeBnb
-      ? ''
-      : contractAddress || asset.tokenAddress || '',
+    tokenAddress: isNativeBnb ? '' : contractAddress,
 
-    contractAddress: isNativeBnb
-      ? ''
-      : contractAddress || asset.contractAddress || '',
+    contractAddress: isNativeBnb ? '' : contractAddress,
 
     explorerUrl: isNativeBnb
       ? 'https://bscscan.com/'
-      : links.blockchain_site?.find(Boolean) ||
-        explorerUrl(contractChain, contractAddress) ||
-        asset.explorerUrl ||
-        '',
+      : selectedAddress
+        ? explorerUrl(contractChain, contractAddress) || asset.explorerUrl || ''
+        : links.blockchain_site?.find(Boolean) ||
+          explorerUrl(contractChain, contractAddress) ||
+          asset.explorerUrl ||
+          '',
 
     source: 'CoinGecko',
     dataSource: 'CoinGecko'
   };
 }
-
 // دریافت جزئیات DexScreener
 async function fetchDexDetails(asset) {
   if (!asset.tokenAddress) return asset;
