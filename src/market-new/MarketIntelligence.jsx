@@ -1,4 +1,3 @@
-
 import React, { useEffect, useMemo, useState } from 'react';
 
 const PERIODS = [
@@ -61,6 +60,7 @@ function PriceChart({ coin }) {
   const [period, setPeriod] = useState('1d');
   const [points, setPoints] = useState([]);
   const [status, setStatus] = useState('idle');
+  const [historyLimited, setHistoryLimited] = useState(false);
 
   const coinName = coin?.name || coin?.symbol || 'ارز انتخاب‌شده';
 
@@ -76,7 +76,40 @@ function PriceChart({ coin }) {
       : '';
   }, [coin]);
 
-  const supported = Boolean(coin && coinId);
+  const networkName = String(
+    coin?.chainId || coin?.network || ''
+  ).toLowerCase().replace(/[\s_-]/g, '');
+
+  const networkMap = {
+    bsc: 'bsc',
+    bnb: 'bsc',
+    bnbsmartchain: 'bsc',
+    '56': 'bsc',
+    ethereum: 'eth',
+    eth: 'eth',
+    '1': 'eth',
+    polygon: 'polygon_pos',
+    polygonpos: 'polygon_pos',
+    '137': 'polygon_pos',
+    arbitrum: 'arbitrum',
+    arbitrumone: 'arbitrum',
+    '42161': 'arbitrum',
+    base: 'base',
+    '8453': 'base',
+    optimism: 'optimism',
+    '10': 'optimism',
+  };
+
+  const dexNetwork = networkMap[networkName] || '';
+
+  const isDexChart = Boolean(
+    String(coin?.kind || '').toLowerCase() === 'dex' &&
+    coin?.pairAddress &&
+    coin?.tokenAddress &&
+    dexNetwork
+  );
+
+  const supported = Boolean(coin && (coinId || isDexChart));
   const currentPrice = Number(coin?.current_price);
   const dailyChange = Number(coin?.price_change_percentage_24h);
   const hasDailyChange = Number.isFinite(dailyChange);
@@ -86,29 +119,88 @@ function PriceChart({ coin }) {
 
   useEffect(() => {
     let active = true;
+
     setPoints([]);
+    setHistoryLimited(false);
 
     if (!coin) {
       setStatus('idle');
-      return () => { active = false; };
+      return () => {
+        active = false;
+      };
     }
 
     if (!supported) {
       setStatus('unsupported');
-      return () => { active = false; };
+      return () => {
+        active = false;
+      };
     }
 
     setStatus('loading');
 
     async function loadChart() {
       try {
-        const url =
-          `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(coinId)}/market_chart` +
-          `?vs_currency=usd&days=${selectedPeriod.days}`;
-
         let rows = [];
 
-        try {
+        if (isDexChart) {
+          const configs = {
+            '1h': { timeframe: 'minute', aggregate: 1, limit: 60 },
+            '4h': { timeframe: 'minute', aggregate: 1, limit: 240 },
+            '1d': { timeframe: 'hour', aggregate: 1, limit: 24 },
+            '1w': { timeframe: 'hour', aggregate: 1, limit: 168 },
+            '1m': { timeframe: 'hour', aggregate: 4, limit: 180 },
+            '1y': { timeframe: 'day', aggregate: 1, limit: 1000 },
+          };
+
+          const config = configs[period];
+
+          const url =
+            `https://api.geckoterminal.com/api/v2/networks/${dexNetwork}/pools/${encodeURIComponent(coin.pairAddress)}/ohlcv/${config.timeframe}` +
+            `?aggregate=${config.aggregate}&limit=${config.limit}&currency=usd&token=${encodeURIComponent(coin.tokenAddress)}`;
+
+          const response = await fetch(url, {
+            headers: {
+              accept: 'application/json;version=20230302',
+            },
+          });
+
+          if (!response.ok) {
+            throw new Error('DEX chart unavailable');
+          }
+
+          const data = await response.json();
+          const candles = data?.data?.attributes?.ohlcv_list;
+
+          rows = Array.isArray(candles)
+            ? candles.map((item) => [
+                Number(item[0]) * 1000,
+                Number(item[4]),
+              ])
+            : [];
+
+          rows = rows.filter((row) =>
+            Number.isFinite(row[0]) &&
+            Number.isFinite(row[1]) &&
+            row[1] > 0
+          );
+
+          rows.sort((a, b) => a[0] - b[0]);
+
+          if (
+            period === '1y' &&
+            rows.length > 0 &&
+            Math.min(...rows.map((row) => row[0])) >
+              Date.now() - 350 * 24 * 60 * 60 * 1000
+          ) {
+            if (active) setHistoryLimited(true);
+            rows = [];
+          }
+        } else {
+          const url =
+            `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(coinId)}/market_chart` +
+            `?vs_currency=usd&days=${selectedPeriod.days}`;
+
           const response = await fetch(url);
 
           if (!response.ok) {
@@ -116,17 +208,20 @@ function PriceChart({ coin }) {
           }
 
           const data = await response.json();
-          rows = Array.isArray(data?.prices) ? data.prices : [];
-        } catch {
-          rows = [];
-        }
 
-        rows = rows.filter((row) =>
-          Array.isArray(row) &&
-          Number.isFinite(Number(row[0])) &&
-          Number.isFinite(Number(row[1])) &&
-          Number(row[1]) > 0
-        );
+          rows = Array.isArray(data?.prices)
+            ? data.prices
+            : [];
+
+          rows = rows.filter((row) =>
+            Array.isArray(row) &&
+            Number.isFinite(Number(row[0])) &&
+            Number.isFinite(Number(row[1])) &&
+            Number(row[1]) > 0
+          );
+
+          rows.sort((a, b) => Number(a[0]) - Number(b[0]));
+        }
 
         if (selectedPeriod.hours) {
           const cutoff =
@@ -166,6 +261,20 @@ function PriceChart({ coin }) {
                 Number(candle[4]),
               ])
             : [];
+
+          rows = rows.filter((row) =>
+            Number.isFinite(row[0]) &&
+            Number.isFinite(row[1]) &&
+            row[1] > 0
+          );
+
+          rows.sort((a, b) => a[0] - b[0]);
+
+          if (selectedPeriod.hours) {
+            const cutoff =
+              Date.now() - selectedPeriod.hours * 60 * 60 * 1000;
+            rows = rows.filter((row) => row[0] >= cutoff);
+          }
         }
 
         if (!active) return;
@@ -192,6 +301,8 @@ function PriceChart({ coin }) {
     selectedPeriod.hours,
     coin,
     period,
+    isDexChart,
+    dexNetwork,
   ]);
 
   const chart = useMemo(() => {
@@ -263,7 +374,7 @@ function PriceChart({ coin }) {
       <div className="mi-head mi-chart-heading">
         <div>
           <h3>نمودار قیمت</h3>
-          <p>تاریخچه واقعی قیمت · CoinGecko و پشتیبان Binance برای BNB</p>
+          <p>تاریخچه قیمت · CoinGecko، GeckoTerminal و پشتیبان Binance برای BNB</p>
         </div>
       </div>
 
@@ -305,9 +416,16 @@ function PriceChart({ coin }) {
         </p>
       )}
 
-      {status === 'empty' && (
+      {status === 'empty' && !historyLimited && (
         <p className="mi-note">
           برای این بازه داده تاریخی کافی دریافت نشد.
+        </p>
+      )}
+
+      {historyLimited && (
+        <p className="mi-note">
+          منبع عمومی برای این توکن تاریخچه یک‌ساله کامل ارائه نمی‌کند؛
+          نمودار یک‌ساله نمایش داده نمی‌شود تا اطلاعات ناقص به‌عنوان یک سال کامل نشان داده نشود.
         </p>
       )}
 
