@@ -567,12 +567,18 @@ footer {
   footer {
     font-size: 11px;
   }
-}
 
 @media (prefers-reduced-motion: reduce) {
   *,
-  
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: .01ms !important;
+  }
+}
+
 /* Hide price-alert navigation from the unfinished sections */
 .mn-detail .mn-actions button:first-child {
   display: none !important;
 }
+
