@@ -571,20 +571,7 @@ footer {
 
 @media (prefers-reduced-motion: reduce) {
   *,
-  *::before,
-  *::after {
-    scroll-behavior: auto !important;
-    transition-duration: .01ms !important;
-  }
-}
-
-/* ORBITRA: public market-only release */
-
-/* Keep only the Market tab visible */
-.tabs button:not(:first-child) {
-  display: none !important;
-}
-
+  
 /* Hide price-alert navigation from the unfinished sections */
 .mn-detail .mn-actions button:first-child {
   display: none !important;
