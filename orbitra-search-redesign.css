@@ -280,3 +280,26 @@ footer {
     font-size: 14px;
   }
 }
+/* ORBITRA compact mobile layout */
+@media (max-width: 650px) {
+  .ad-slot {
+    min-height: 0;
+    padding: 9px 12px;
+    margin: 8px 0 11px;
+    gap: 5px;
+  }
+
+  .ad-slot p {
+    margin: 3px 0 0;
+    line-height: 1.6;
+  }
+
+  .panel {
+    padding: 12px;
+    margin: 10px 0;
+  }
+
+  .panel h2 {
+    margin-bottom: 10px;
+  }
+}
