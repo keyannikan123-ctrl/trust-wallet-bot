@@ -421,7 +421,9 @@ async function searchDexScreener(query) {
         return false;
       }
 
-      return liquidity >= 10000 && volume >= 1000;
+      if (symbol === q) return true;
+
+return liquidity >= 10000 && volume >= 1000;
     })
     .map(pair => {
       const address = pair.baseToken.address;
