@@ -57,7 +57,6 @@ function ActionPanel({
     },
   });
 
-  // اگر داده شبیه‌سازی تغییر کند، تأیید قبلی دیگر معتبر نیست.
   useEffect(() => {
     if (
       verifiedDataUpdatedAt &&
@@ -191,9 +190,7 @@ function ActionPanel({
                 disabled={busy}
                 onClick={checkAgain}
               >
-                {busy
-                  ? 'در حال بررسی...'
-                  : 'بررسی دوباره شرایط'}
+                {busy ? 'در حال بررسی...' : 'بررسی دوباره شرایط'}
               </button>
 
               <button
@@ -276,7 +273,6 @@ export default function SmartGlobalActions({
 }) {
   const [clockTick, setClockTick] = useState(Date.now());
 
-  // زمان آخرین بلاک BNB Smart Chain
   const block = useBlock({
     chainId: CHAIN_ID,
     query: {
@@ -285,7 +281,6 @@ export default function SmartGlobalActions({
     },
   });
 
-  // فقط برای به‌روزرسانی نمایش ساعت؛ زمان مجاز تراکنش از قرارداد می‌آید.
   useEffect(() => {
     const timer = setInterval(() => {
       setClockTick(Date.now());
@@ -325,6 +320,7 @@ export default function SmartGlobalActions({
   );
 
   const points = toBigInt(pointsData);
+  const rewardHours = toBigInt(hoursData);
 
   const giftReceived =
     giftData?.Total_Gift_Received_USDT ?? giftData?.[0];
@@ -348,10 +344,15 @@ export default function SmartGlobalActions({
   );
 
   const correctNetwork = Number(chainId) === CHAIN_ID;
+
   const canSend = Boolean(
     isConnected && sameWallet && correctNetwork
   );
 
+  // قانون Gift:
+  // هر دو شاخه خالی باشند، یا فقط یک شاخه فعال باشد
+  // و تعداد اعضای آن شاخه حداکثر ۹ نفر باشد.
+  // فعال بودن هم‌زمان هر دو شاخه، محرومیت از Gift است.
   const giftDataReady =
     totalLeft !== null &&
     totalRight !== null &&
@@ -424,12 +425,29 @@ export default function SmartGlobalActions({
     }
   };
 
-  const payGateOk = payStatusData === true;
+  // Pay Reward:
+  // حساب باید ثبت‌شده باشد، امتیاز باید بیشتر از صفر باشد
+  // و بیش از ۲۴ ساعت از Reward قبلی گذشته باشد.
+  const payGateOk =
+    payStatusData === true &&
+    points !== null &&
+    points > 0n &&
+    rewardHours !== null &&
+    rewardHours > 24n;
 
-  const payGateMessage =
-    payStatusData === false
-      ? 'این آدرس در قرارداد Pay واجد وضعیت ثبت‌شده نیست؛ ارسال غیرفعال است.'
-      : 'وضعیت حساب Pay هنوز از قرارداد دریافت نشده است؛ تا دریافت پاسخ، ارسال غیرفعال می‌ماند.';
+  let payGateMessage = '';
+
+  if (payStatusData !== true) {
+    payGateMessage = 'وضعیت ثبت حساب Pay تأیید نشده است؛ ارسال غیرفعال است.';
+  } else if (points === null) {
+    payGateMessage = 'امتیاز Pay هنوز دریافت نشده است.';
+  } else if (points <= 0n) {
+    payGateMessage = 'امتیاز قابل محاسبه بیشتر از صفر نیست.';
+  } else if (rewardHours === null) {
+    payGateMessage = 'زمان آخرین Reward هنوز دریافت نشده است.';
+  } else if (rewardHours <= 24n) {
+    payGateMessage = 'برای Pay Reward باید بیش از ۲۴ ساعت از Reward قبلی گذشته باشد.';
+  }
 
   return (
     <section
@@ -444,12 +462,8 @@ export default function SmartGlobalActions({
 
       <div className="notice">
         <b>ساعت جهانی و زمان بلاک‌چین</b>
-        <p dir="ltr">
-          UTC: {utcTime}
-        </p>
-        <p dir="ltr">
-          آخرین زمان بلاک BNB: {blockUtc}
-        </p>
+        <p dir="ltr">UTC: {utcTime}</p>
+        <p dir="ltr">آخرین زمان بلاک BNB: {blockUtc}</p>
         {block.isError && (
           <p>دریافت زمان بلاک‌چین با خطا روبه‌رو شد.</p>
         )}
@@ -561,7 +575,7 @@ export default function SmartGlobalActions({
         gateMessage={
           !giftDataReady
             ? 'اطلاعات شاخه‌ها یا امتیاز هنوز کامل دریافت نشده است؛ ارسال غیرفعال است.'
-            : 'شرط شاخه‌ها یا امتیاز Gift برقرار نیست. طبق کنترل فعلی برنامه، باید یکی از شاخه‌ها خالی، مجموع اعضا حداکثر ۹ و امتیاز صفر باشد.'
+            : 'شرط Gift برقرار نیست: هر دو شاخه نباید هم‌زمان فعال باشند؛ شاخه فعال باید حداکثر ۹ نفر داشته باشد و امتیاز صفر باشد.'
         }
         description="بررسی و ثبت‌نام Gift در قرارداد SmartGlobalBank."
       />
@@ -571,7 +585,7 @@ export default function SmartGlobalActions({
         mode={distributeMode}
         simulation={distributeSimulation}
         canSend={canSend}
-        description="شرایط distributeBank مستقیماً از قرارداد شبیه‌سازی می‌شود. زمان مجاز نهایی را خود قرارداد تعیین می‌کند."
+        description="شرایط Distribute مستقیماً از قرارداد شبیه‌سازی می‌شود. موجودی، زمان و محدودیت‌های قرارداد باید تأیید شوند."
       />
 
       <ActionPanel
@@ -581,7 +595,7 @@ export default function SmartGlobalActions({
         canSend={canSend}
         gateOk={payGateOk}
         gateMessage={payGateMessage}
-        description="وضعیت حساب و تابع payReward در قرارداد SmartGlobalPay بررسی می‌شود."
+        description="ثبت حساب، امتیاز و زمان Reward بررسی می‌شود. شرایط نهایی نیز باید توسط قرارداد تأیید شود."
       />
 
       <hr />
@@ -595,7 +609,7 @@ export default function SmartGlobalActions({
         </p>
 
         <p>
-          شرط شاخه‌های Gift در این قسمت فقط کنترل برنامه است؛
+          شرط شاخه‌های Gift در این قسمت کنترل برنامه است؛
           قرارداد مستقرشده را تغییر نمی‌دهد.
           شبیه‌سازی موفق نیز تضمین پرداخت یا موفقیت نهایی نیست.
         </p>
