@@ -61,6 +61,8 @@ function getDexNetwork(coin) {
     bsc: 'bsc',
     bnb: 'bsc',
     bnbsmartchain: 'bsc',
+    binancesmartchain: 'bsc',
+    bnbchain: 'bsc',
     '56': 'bsc',
     ethereum: 'eth',
     eth: 'eth',
