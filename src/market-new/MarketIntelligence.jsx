@@ -18,6 +18,14 @@ const BINANCE_SYMBOLS = {
   ripple: 'XRPUSDT',
   tron: 'TRXUSDT',
 };
+const COINPAPRIKA_IDS = {
+  bitcoin: 'btc-bitcoin',
+  ethereum: 'eth-ethereum',
+  binancecoin: 'bnb-binance-coin',
+  solana: 'sol-solana',
+  ripple: 'xrp-xrp',
+  tron: 'trx-tron',
+};
 const BINANCE_INTERVALS = {
   '1h': { interval: '1m', limit: 60 },
   '4h': { interval: '5m', limit: 48 },
@@ -172,12 +180,27 @@ function PriceChart({ coin }) {
       const symbol = BINANCE_SYMBOLS[String(coinId || '').toLowerCase()] || BINANCE_SYMBOLS[symbolKey];
       if (!symbol) return [];
       const c = BINANCE_INTERVALS[period];
-      const url = `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${c.interval}&limit=${c.limit}`;
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('Binance chart unavailable');
-      const candles = await response.json();
-      let rows = Array.isArray(candles)
-        ? candles.map((v) => [Number(v[0]), Number(v[4])]) : [];
+      let candles = null;
+
+      // دو میزبان عمومی Binance به‌ترتیب امتحان می‌شوند.
+      for (const host of ['https://api.binance.com', 'https://data-api.binance.vision']) {
+        try {
+          const response = await fetch(
+            `${host}/api/v3/klines?symbol=${symbol}&interval=${c.interval}&limit=${c.limit}`
+          );
+          if (!response.ok) continue;
+          const data = await response.json();
+          if (Array.isArray(data)) {
+            candles = data;
+            break;
+          }
+        } catch {
+          // میزبان جایگزین امتحان می‌شود.
+        }
+      }
+
+      if (!Array.isArray(candles)) throw new Error('Binance chart unavailable');
+      let rows = candles.map((v) => [Number(v[0]), Number(v[4])]);
       rows = rows.filter((v) => Number.isFinite(v[0]) && Number.isFinite(v[1]) && v[1] > 0);
       rows.sort((a, b) => a[0] - b[0]);
       if (selectedPeriod.hours) {
@@ -185,6 +208,35 @@ function PriceChart({ coin }) {
         rows = rows.filter((v) => v[0] >= cutoff);
       }
       return rows;
+    }
+
+    async function getCoinPaprikaRows() {
+      const canonicalId = String(coinId || coin?.id || '')
+        .toLowerCase()
+        .replace(/^(cg:|coingecko:)/, '');
+      const paprikaId = COINPAPRIKA_IDS[canonicalId] || COINPAPRIKA_IDS[symbolKey];
+      if (!paprikaId) return [];
+
+      const isDaily = period === '1m' || period === '1y';
+      const interval = isDaily ? '1d' : '1h';
+      const days = Number(selectedPeriod.days) || 1;
+      const requestDays = selectedPeriod.hours ? 1 : days;
+      const start = new Date(Date.now() - (requestDays + (isDaily ? 0 : 1)) * 86400000).toISOString();
+      const url = `https://api.coinpaprika.com/v1/tickers/${paprikaId}/historical?start=${encodeURIComponent(start)}&interval=${interval}`;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error('CoinPaprika chart unavailable');
+
+      const data = await response.json();
+      const cutoff = Date.now() - (selectedPeriod.hours || days * 24) * 3600000;
+      return (Array.isArray(data) ? data : [])
+        .map((item) => [Date.parse(item.timestamp), Number(item.price)])
+        .filter((item) =>
+          Number.isFinite(item[0]) &&
+          Number.isFinite(item[1]) &&
+          item[1] > 0 &&
+          item[0] >= cutoff
+        )
+        .sort((a, b) => a[0] - b[0]);
     }
 
     async function loadChart() {
@@ -195,13 +247,23 @@ function PriceChart({ coin }) {
         rows = [];
       }
 
-      // پشتیبان برای BTC، ETH، BNB، SOL، XRP و TRX؛ حتی اگر منبع اول خطا بدهد.
+      // پشتیبان اول: Binance برای شش ارز اصلی.
       if (rows.length < 2 && !isDexChart) {
         try {
           const backup = await getBinanceRows();
           if (backup.length >= 2) rows = backup;
         } catch {
-          // اگر هر دو منبع در دسترس نباشند، پیام نبود داده نمایش داده می‌شود.
+          // پشتیبان بعدی CoinPaprika است.
+        }
+      }
+
+      // پشتیبان سوم: تاریخچه واقعی CoinPaprika؛ برای توکن‌های DEX استفاده نمی‌شود.
+      if (rows.length < 2 && !isDexChart) {
+        try {
+          const backup = await getCoinPaprikaRows();
+          if (backup.length >= 2) rows = backup;
+        } catch {
+          // در نبود داده واقعی، نمودار خالی می‌ماند.
         }
       }
 
@@ -266,7 +328,7 @@ function PriceChart({ coin }) {
       <div className="mi-head mi-chart-heading">
         <div>
           <h3>نمودار قیمت</h3>
-          <p>تاریخچه قیمت · CoinGecko، GeckoTerminal و پشتیبان Binance</p>
+          <p>تاریخچه قیمت · CoinGecko، GeckoTerminal، Binance و CoinPaprika</p>
         </div>
       </div>
 
