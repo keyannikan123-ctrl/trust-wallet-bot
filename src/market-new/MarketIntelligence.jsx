@@ -55,6 +55,30 @@ function normalizeNetwork(value) {
   return String(value || '').toLowerCase().replace(/[\s_-]/g, '');
 }
 
+function getDexNetwork(coin) {
+  const network = normalizeNetwork(coin?.chainId || coin?.network || coin?.chain);
+  const map = {
+    bsc: 'bsc',
+    bnb: 'bsc',
+    bnbsmartchain: 'bsc',
+    '56': 'bsc',
+    ethereum: 'eth',
+    eth: 'eth',
+    '1': 'eth',
+    polygon: 'polygon_pos',
+    polygonpos: 'polygon_pos',
+    '137': 'polygon_pos',
+    arbitrum: 'arbitrum',
+    arbitrumone: 'arbitrum',
+    '42161': 'arbitrum',
+    base: 'base',
+    '8453': 'base',
+    optimism: 'optimism',
+    '10': 'optimism',
+  };
+  return map[network] || '';
+}
+
 function isBscCoin(coin) {
   if (!coin) return false;
   const network = normalizeNetwork(coin.chainId || coin.network || coin.chain);
@@ -92,19 +116,10 @@ function PriceChart({ coin }) {
       ? String(coin.id || '') : '';
   }, [coin]);
 
-  const networkName = normalizeNetwork(coin?.chainId || coin?.network || coin?.chain);
-  const networkMap = {
-    bsc: 'bsc', bnb: 'bsc', bnbsmartchain: 'bsc', '56': 'bsc',
-    ethereum: 'eth', eth: 'eth', '1': 'eth',
-    polygon: 'polygon_pos', polygonpos: 'polygon_pos', '137': 'polygon_pos',
-    arbitrum: 'arbitrum', arbitrumone: 'arbitrum', '42161': 'arbitrum',
-    base: 'base', '8453': 'base', optimism: 'optimism', '10': 'optimism',
-  };
-  const dexNetwork = networkMap[networkName] || '';
-  const isDexChart = Boolean(
-    String(coin?.kind || '').toLowerCase() === 'dex' &&
-    coin?.pairAddress && coin?.tokenAddress && dexNetwork
-  );
+  const dexNetwork = getDexNetwork(coin);
+  const tokenAddress = String(coin?.tokenAddress || coin?.contractAddress || '').trim();
+  // توکن‌های دارای آدرس قرارداد نیز بررسی می‌شوند؛ لازم نیست kind حتماً dex باشد.
+  const isDexChart = Boolean(tokenAddress && dexNetwork);
   const symbolKey = String(coin?.symbol || '').toLowerCase();
   const supported = Boolean(coin && (
     coinId || isDexChart || BINANCE_SYMBOLS[symbolKey]
@@ -130,7 +145,31 @@ function PriceChart({ coin }) {
 
     setStatus('loading');
 
-    async function getDexRows() {
+    async function resolveDexPair() {
+      // از آدرس جفت موجود استفاده می‌کنیم؛ در غیر آن جفت را از DexScreener پیدا می‌کنیم.
+      if (coin?.pairAddress) return String(coin.pairAddress);
+      if (!tokenAddress) return '';
+      const response = await fetch(
+        `https://api.dexscreener.com/latest/dex/tokens/${encodeURIComponent(tokenAddress)}`
+      );
+      if (!response.ok) throw new Error('DEX pair lookup unavailable');
+      const data = await response.json();
+      const wanted = tokenAddress.toLowerCase();
+      const pairs = (Array.isArray(data?.pairs) ? data.pairs : [])
+        .filter((pair) => String(pair?.chainId || '').toLowerCase() === dexNetwork)
+        .filter((pair) => {
+          const base = String(pair?.baseToken?.address || '').toLowerCase();
+          const quote = String(pair?.quoteToken?.address || '').toLowerCase();
+          return base === wanted || quote === wanted;
+        })
+        .sort((a, b) =>
+          Number(b?.liquidity?.usd || 0) - Number(a?.liquidity?.usd || 0)
+        );
+      return String(pairs[0]?.pairAddress || '');
+    }
+
+    async function getDexRows(pairAddress) {
+      if (!pairAddress) return [];
       const configs = {
         '1h': { timeframe: 'minute', aggregate: 1, limit: 60 },
         '4h': { timeframe: 'minute', aggregate: 1, limit: 240 },
@@ -139,8 +178,8 @@ function PriceChart({ coin }) {
         '1m': { timeframe: 'hour', aggregate: 4, limit: 180 },
         '1y': { timeframe: 'day', aggregate: 1, limit: 1000 },
       };
-      const c = configs[period];
-      const url = `https://api.geckoterminal.com/api/v2/networks/${dexNetwork}/pools/${encodeURIComponent(coin.pairAddress)}/ohlcv/${c.timeframe}?aggregate=${c.aggregate}&limit=${c.limit}&currency=usd&token=${encodeURIComponent(coin.tokenAddress)}`;
+      const config = configs[period];
+      const url = `https://api.geckoterminal.com/api/v2/networks/${dexNetwork}/pools/${encodeURIComponent(pairAddress)}/ohlcv/${config.timeframe}?aggregate=${config.aggregate}&limit=${config.limit}&currency=usd&token=${encodeURIComponent(tokenAddress)}`;
       const response = await fetch(url, {
         headers: { accept: 'application/json;version=20230302' },
       });
@@ -179,14 +218,12 @@ function PriceChart({ coin }) {
     async function getBinanceRows() {
       const symbol = BINANCE_SYMBOLS[String(coinId || '').toLowerCase()] || BINANCE_SYMBOLS[symbolKey];
       if (!symbol) return [];
-      const c = BINANCE_INTERVALS[period];
+      const config = BINANCE_INTERVALS[period];
       let candles = null;
-
-      // دو میزبان عمومی Binance به‌ترتیب امتحان می‌شوند.
       for (const host of ['https://api.binance.com', 'https://data-api.binance.vision']) {
         try {
           const response = await fetch(
-            `${host}/api/v3/klines?symbol=${symbol}&interval=${c.interval}&limit=${c.limit}`
+            `${host}/api/v3/klines?symbol=${symbol}&interval=${config.interval}&limit=${config.limit}`
           );
           if (!response.ok) continue;
           const data = await response.json();
@@ -198,7 +235,6 @@ function PriceChart({ coin }) {
           // میزبان جایگزین امتحان می‌شود.
         }
       }
-
       if (!Array.isArray(candles)) throw new Error('Binance chart unavailable');
       let rows = candles.map((v) => [Number(v[0]), Number(v[4])]);
       rows = rows.filter((v) => Number.isFinite(v[0]) && Number.isFinite(v[1]) && v[1] > 0);
@@ -216,7 +252,6 @@ function PriceChart({ coin }) {
         .replace(/^(cg:|coingecko:)/, '');
       const paprikaId = COINPAPRIKA_IDS[canonicalId] || COINPAPRIKA_IDS[symbolKey];
       if (!paprikaId) return [];
-
       const isDaily = period === '1m' || period === '1y';
       const interval = isDaily ? '1d' : '1h';
       const days = Number(selectedPeriod.days) || 1;
@@ -225,29 +260,33 @@ function PriceChart({ coin }) {
       const url = `https://api.coinpaprika.com/v1/tickers/${paprikaId}/historical?start=${encodeURIComponent(start)}&interval=${interval}`;
       const response = await fetch(url);
       if (!response.ok) throw new Error('CoinPaprika chart unavailable');
-
       const data = await response.json();
       const cutoff = Date.now() - (selectedPeriod.hours || days * 24) * 3600000;
       return (Array.isArray(data) ? data : [])
         .map((item) => [Date.parse(item.timestamp), Number(item.price)])
-        .filter((item) =>
-          Number.isFinite(item[0]) &&
-          Number.isFinite(item[1]) &&
-          item[1] > 0 &&
-          item[0] >= cutoff
-        )
+        .filter((item) => Number.isFinite(item[0]) && Number.isFinite(item[1]) &&
+          item[1] > 0 && item[0] >= cutoff)
         .sort((a, b) => a[0] - b[0]);
     }
 
     async function loadChart() {
       let rows = [];
-      try {
-        rows = isDexChart ? await getDexRows() : await getCoinGeckoRows();
-      } catch {
-        rows = [];
+      if (isDexChart) {
+        try {
+          const pairAddress = await resolveDexPair();
+          if (pairAddress) rows = await getDexRows(pairAddress);
+        } catch {
+          rows = [];
+        }
+      } else {
+        try {
+          rows = await getCoinGeckoRows();
+        } catch {
+          rows = [];
+        }
       }
 
-      // پشتیبان اول: Binance برای شش ارز اصلی.
+      // پشتیبان‌ها فقط برای ارزهایی استفاده می‌شوند که نمودار DEX نیستند.
       if (rows.length < 2 && !isDexChart) {
         try {
           const backup = await getBinanceRows();
@@ -256,14 +295,12 @@ function PriceChart({ coin }) {
           // پشتیبان بعدی CoinPaprika است.
         }
       }
-
-      // پشتیبان سوم: تاریخچه واقعی CoinPaprika؛ برای توکن‌های DEX استفاده نمی‌شود.
       if (rows.length < 2 && !isDexChart) {
         try {
           const backup = await getCoinPaprikaRows();
           if (backup.length >= 2) rows = backup;
         } catch {
-          // در نبود داده واقعی، نمودار خالی می‌ماند.
+          // بدون داده واقعی، نمودار خالی می‌ماند.
         }
       }
 
@@ -280,7 +317,7 @@ function PriceChart({ coin }) {
     });
 
     return () => { active = false; };
-  }, [coinId, supported, selectedPeriod.days, selectedPeriod.hours, coin, period, isDexChart, dexNetwork, symbolKey]);
+  }, [coinId, supported, selectedPeriod.days, selectedPeriod.hours, coin, period, isDexChart, dexNetwork, symbolKey, tokenAddress]);
 
   const chart = useMemo(() => {
     if (points.length < 2) return null;
@@ -346,7 +383,7 @@ function PriceChart({ coin }) {
       {coin && status === 'loading' && <p className="mi-note">در حال دریافت نمودار {coinName}...</p>}
       {status === 'unsupported' && <p className="mi-note">تاریخچه این توکن از منبع فعلی پشتیبانی نمی‌شود. برای جلوگیری از اطلاعات ساختگی، نمودار نمایش داده نمی‌شود.</p>}
       {status === 'error' && <p className="mi-note mi-error">دریافت نمودار ناموفق بود؛ ممکن است منبع محدودیت درخواست داشته باشد یا اینترنت قطع باشد.</p>}
-      {status === 'empty' && !historyLimited && <p className="mi-note">برای این بازه داده تاریخی کافی دریافت نشد. ممکن است منبع‌های عمومی موقتاً در دسترس نباشند.</p>}
+      {status === 'empty' && !historyLimited && <p className="mi-note">برای این بازه داده تاریخی کافی دریافت نشد. ممکن است جفت معاملاتی یا تاریخچه این توکن در منابع عمومی موجود نباشد.</p>}
       {historyLimited && <p className="mi-note">منبع عمومی برای این توکن تاریخچه یک‌ساله کامل ارائه نمی‌کند؛ نمودار یک‌ساله نمایش داده نمی‌شود تا اطلاعات ناقص به‌عنوان یک سال کامل نشان داده نشود.</p>}
 
       {status === 'ready' && chart && (
