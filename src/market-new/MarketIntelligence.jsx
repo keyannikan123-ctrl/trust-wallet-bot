@@ -18,6 +18,14 @@ const BINANCE_SYMBOLS = {
   ripple: 'XRPUSDT',
   tron: 'TRXUSDT',
 };
+const COINPAPRIKA_IDS = {
+  bitcoin: 'btc-bitcoin',
+  ethereum: 'eth-ethereum',
+  binancecoin: 'bnb-binance-coin',
+  solana: 'sol-solana',
+  ripple: 'xrp-xrp',
+  tron: 'trx-tron',
+};
 const BINANCE_INTERVALS = {
   '1h': { interval: '1m', limit: 60 },
   '4h': { interval: '5m', limit: 48 },
@@ -25,6 +33,14 @@ const BINANCE_INTERVALS = {
   '1w': { interval: '1h', limit: 168 },
   '1m': { interval: '4h', limit: 180 },
   '1y': { interval: '1d', limit: 365 },
+};
+const COINPAPRIKA_INTERVALS = {
+  '1h': { interval: '1h', days: 1 },
+  '4h': { interval: '1h', days: 1 },
+  '1d': { interval: '1h', days: 1 },
+  '1w': { interval: '1h', days: 7 },
+  '1m': { interval: '1d', days: 30 },
+  '1y': { interval: '1d', days: 365 },
 };
 
 function money(value) {
@@ -73,6 +89,7 @@ function PriceChart({ coin }) {
   const [points, setPoints] = useState([]);
   const [status, setStatus] = useState('idle');
   const [historyLimited, setHistoryLimited] = useState(false);
+  const [sourceFailures, setSourceFailures] = useState([]);
   const coinName = coin?.name || coin?.symbol || 'ارز انتخاب‌شده';
 
   const coinId = useMemo(() => {
@@ -98,8 +115,15 @@ function PriceChart({ coin }) {
     coin?.pairAddress && coin?.tokenAddress && dexNetwork
   );
   const symbolKey = String(coin?.symbol || '').toLowerCase();
+  const coinPaprikaId = String(
+    coin?.coinpaprikaId || coin?.paprikaId ||
+    (!isDexChart && (
+      COINPAPRIKA_IDS[String(coinId || '').toLowerCase()] ||
+      COINPAPRIKA_IDS[symbolKey]
+    )) || ''
+  );
   const supported = Boolean(coin && (
-    coinId || isDexChart || BINANCE_SYMBOLS[symbolKey]
+    coinId || coinPaprikaId || isDexChart || BINANCE_SYMBOLS[symbolKey]
   ));
   const currentPrice = Number(coin?.current_price);
   const dailyChange = Number(coin?.price_change_percentage_24h);
@@ -110,6 +134,7 @@ function PriceChart({ coin }) {
     let active = true;
     setPoints([]);
     setHistoryLimited(false);
+    setSourceFailures([]);
 
     if (!coin) {
       setStatus('idle');
@@ -121,6 +146,7 @@ function PriceChart({ coin }) {
     }
 
     setStatus('loading');
+    let sourceHistoryLimited = false;
 
     async function getDexRows() {
       const configs = {
@@ -132,11 +158,15 @@ function PriceChart({ coin }) {
         '1y': { timeframe: 'day', aggregate: 1, limit: 1000 },
       };
       const c = configs[period];
+      if (!c || !['minute', 'hour', 'day'].includes(c.timeframe) ||
+          ![1, 4].includes(c.aggregate)) {
+        throw new Error(`unsupported GeckoTerminal interval for period ${period}`);
+      }
       const url = `https://api.geckoterminal.com/api/v2/networks/${dexNetwork}/pools/${encodeURIComponent(coin.pairAddress)}/ohlcv/${c.timeframe}?aggregate=${c.aggregate}&limit=${c.limit}&currency=usd&token=${encodeURIComponent(coin.tokenAddress)}`;
       const response = await fetch(url, {
         headers: { accept: 'application/json;version=20230302' },
       });
-      if (!response.ok) throw new Error('DEX chart unavailable');
+      if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
       const data = await response.json();
       let rows = Array.isArray(data?.data?.attributes?.ohlcv_list)
         ? data.data.attributes.ohlcv_list.map((v) => [Number(v[0]) * 1000, Number(v[4])])
@@ -145,26 +175,29 @@ function PriceChart({ coin }) {
       rows.sort((a, b) => a[0] - b[0]);
       if (period === '1y' && rows.length &&
           Math.min(...rows.map((v) => v[0])) > Date.now() - 350 * 86400000) {
-        if (active) setHistoryLimited(true);
+        sourceHistoryLimited = true;
         return [];
       }
       return rows;
     }
 
     async function getCoinGeckoRows() {
+      if (!coinId) throw new Error('CoinGecko coin ID is unavailable');
+      if (!['1', '7', '30', '365'].includes(String(selectedPeriod.days))) {
+        throw new Error(`unsupported CoinGecko days value: ${selectedPeriod.days}`);
+      }
       const url = `https://api.coingecko.com/api/v3/coins/${encodeURIComponent(coinId)}/market_chart?vs_currency=usd&days=${selectedPeriod.days}`;
       const response = await fetch(url);
-      if (!response.ok) throw new Error('CoinGecko chart unavailable');
+      if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
       const data = await response.json();
       let rows = Array.isArray(data?.prices) ? data.prices : [];
       rows = rows.filter((v) => Array.isArray(v) &&
         Number.isFinite(Number(v[0])) && Number.isFinite(Number(v[1])) && Number(v[1]) > 0
       ).map((v) => [Number(v[0]), Number(v[1])]);
       rows.sort((a, b) => a[0] - b[0]);
-      if (selectedPeriod.hours) {
-        const cutoff = Date.now() - selectedPeriod.hours * 3600000;
-        rows = rows.filter((v) => v[0] >= cutoff);
-      }
+      const periodHours = selectedPeriod.hours || Number(selectedPeriod.days) * 24;
+      const cutoff = Date.now() - periodHours * 3600000;
+      rows = rows.filter((v) => v[0] >= cutoff);
       return rows;
     }
 
@@ -172,53 +205,101 @@ function PriceChart({ coin }) {
       const symbol = BINANCE_SYMBOLS[String(coinId || '').toLowerCase()] || BINANCE_SYMBOLS[symbolKey];
       if (!symbol) return [];
       const c = BINANCE_INTERVALS[period];
-      const url = `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${c.interval}&limit=${c.limit}`;
+      if (!c || !['1m', '5m', '15m', '1h', '4h', '1d'].includes(c.interval)) {
+        throw new Error(`unsupported Binance interval for period ${period}`);
+      }
+      const url = `https://data-api.binance.vision/api/v3/klines?symbol=${symbol}&interval=${c.interval}&limit=${c.limit}`;
       const response = await fetch(url);
-      if (!response.ok) throw new Error('Binance chart unavailable');
+      if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
       const candles = await response.json();
       let rows = Array.isArray(candles)
         ? candles.map((v) => [Number(v[0]), Number(v[4])]) : [];
       rows = rows.filter((v) => Number.isFinite(v[0]) && Number.isFinite(v[1]) && v[1] > 0);
       rows.sort((a, b) => a[0] - b[0]);
-      if (selectedPeriod.hours) {
-        const cutoff = Date.now() - selectedPeriod.hours * 3600000;
-        rows = rows.filter((v) => v[0] >= cutoff);
-      }
+      const periodHours = selectedPeriod.hours || Number(selectedPeriod.days) * 24;
+      const cutoff = Date.now() - periodHours * 3600000;
+      rows = rows.filter((v) => v[0] >= cutoff);
       return rows;
     }
 
-    async function loadChart() {
-      let rows = [];
-      try {
-        rows = isDexChart ? await getDexRows() : await getCoinGeckoRows();
-      } catch {
-        rows = [];
+    async function getCoinPaprikaRows() {
+      if (!coinPaprikaId) throw new Error('CoinPaprika coin ID is unavailable');
+      const c = COINPAPRIKA_INTERVALS[period];
+      if (!c || !['5m', '1h', '6h', '1d'].includes(c.interval)) {
+        throw new Error(`unsupported CoinPaprika interval for period ${period}`);
       }
+      const start = new Date(Date.now() - c.days * 86400000).toISOString().slice(0, 10);
+      const url = `https://api.coinpaprika.com/v1/coins/${encodeURIComponent(coinPaprikaId)}/ohlcv/historical?start=${start}&interval=${c.interval}`;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
+      const data = await response.json();
+      let rows = Array.isArray(data)
+        ? data.map((v) => [
+          new Date(v.time_close || v.time_open).getTime(),
+          Number(v.close),
+        ])
+        : [];
+      rows = rows.filter((v) => Number.isFinite(v[0]) && Number.isFinite(v[1]) && v[1] > 0);
+      rows.sort((a, b) => a[0] - b[0]);
+      const periodHours = selectedPeriod.hours || c.days * 24;
+      const cutoff = Date.now() - periodHours * 3600000;
+      rows = rows.filter((v) => v[0] >= cutoff);
+      return rows;
+    }
 
-      // پشتیبان برای BTC، ETH، BNB، SOL، XRP و TRX؛ حتی اگر منبع اول خطا بدهد.
-      if (rows.length < 2 && !isDexChart) {
-        try {
-          const backup = await getBinanceRows();
-          if (backup.length >= 2) rows = backup;
-        } catch {
-          // اگر هر دو منبع در دسترس نباشند، پیام نبود داده نمایش داده می‌شود.
+    async function attemptSource(source, getRows, failures) {
+      try {
+        const rows = await getRows();
+        if (rows.length < 2) {
+          throw new Error(`returned only ${rows.length} valid chart point(s)`);
         }
+        return rows;
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error);
+        console.warn(`[PriceChart] ${source} failed: ${reason}`);
+        failures.push({ source, reason });
+        return null;
+      }
+    }
+
+    async function loadChart() {
+      const failures = [];
+      let rows = null;
+
+      if (isDexChart) {
+        rows = await attemptSource('GeckoTerminal', getDexRows, failures);
+      } else {
+        rows = await attemptSource('CoinGecko', getCoinGeckoRows, failures);
+        if (!rows && (
+          BINANCE_SYMBOLS[String(coinId || '').toLowerCase()] ||
+          BINANCE_SYMBOLS[symbolKey]
+        )) {
+          rows = await attemptSource('Binance', getBinanceRows, failures);
+        }
+      }
+      if (!rows && coinPaprikaId) {
+        rows = await attemptSource('CoinPaprika', getCoinPaprikaRows, failures);
       }
 
       if (!active) return;
-      setPoints(rows);
-      setStatus(rows.length >= 2 ? 'ready' : 'empty');
+      setSourceFailures(failures);
+      setHistoryLimited(!rows && sourceHistoryLimited);
+      setPoints(rows || []);
+      setStatus(rows ? 'ready' : failures.length ? 'error' : 'empty');
     }
 
-    loadChart().catch(() => {
+    loadChart().catch((error) => {
       if (active) {
+        const reason = error instanceof Error ? error.message : String(error);
+        console.error(`[PriceChart] Chart loading failed: ${reason}`);
+        setSourceFailures([{ source: 'Chart', reason }]);
         setPoints([]);
         setStatus('error');
       }
     });
 
     return () => { active = false; };
-  }, [coinId, supported, selectedPeriod.days, selectedPeriod.hours, coin, period, isDexChart, dexNetwork, symbolKey]);
+  }, [coinId, coinPaprikaId, supported, selectedPeriod.days, selectedPeriod.hours, coin, period, isDexChart, dexNetwork, symbolKey]);
 
   const chart = useMemo(() => {
     if (points.length < 2) return null;
@@ -266,7 +347,7 @@ function PriceChart({ coin }) {
       <div className="mi-head mi-chart-heading">
         <div>
           <h3>نمودار قیمت</h3>
-          <p>تاریخچه قیمت · CoinGecko، GeckoTerminal و پشتیبان Binance</p>
+          <p>تاریخچه قیمت · CoinGecko، GeckoTerminal، Binance و CoinPaprika</p>
         </div>
       </div>
 
@@ -286,6 +367,11 @@ function PriceChart({ coin }) {
       {status === 'error' && <p className="mi-note mi-error">دریافت نمودار ناموفق بود؛ ممکن است منبع محدودیت درخواست داشته باشد یا اینترنت قطع باشد.</p>}
       {status === 'empty' && !historyLimited && <p className="mi-note">برای این بازه داده تاریخی کافی دریافت نشد. ممکن است منبع‌های عمومی موقتاً در دسترس نباشند.</p>}
       {historyLimited && <p className="mi-note">منبع عمومی برای این توکن تاریخچه یک‌ساله کامل ارائه نمی‌کند؛ نمودار یک‌ساله نمایش داده نمی‌شود تا اطلاعات ناقص به‌عنوان یک سال کامل نشان داده نشود.</p>}
+      {sourceFailures.length > 0 && (
+        <p className="mi-note" role="status" aria-live="polite">
+          جزئیات منبع‌های ناموفق: {sourceFailures.map(({ source, reason }) => `${source}: ${reason}`).join(' · ')}
+        </p>
+      )}
 
       {status === 'ready' && chart && (
         <>
