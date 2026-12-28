@@ -1,7 +1,7 @@
 const API = 'https://api.coingecko.com/api/v3';
 const DEX_API = 'https://api.dexscreener.com/latest/dex';
-const COINCAP_API = 'https://api.coincap.io/v2';
-const BINANCE_API = 'https://api.binance.com/api/v3';
+const PAPRIKA_API = 'https://api.coinpaprika.com/v1';
+const BINANCE_API = 'https://data-api.binance.vision/api/v3';
 
 const PEPE_ETH_ADDRESS =
   '0x6982508145454Ce325dDbE47a25d4ec3d2311933';
@@ -23,6 +23,15 @@ const EXPLORERS = {
   solana: 'https://solscan.io/token/',
   fantom: 'https://ftmscan.com/token/',
   tron: 'https://tronscan.org/#/token20/'
+};
+
+const PAPRIKA_IDS = {
+  bitcoin: 'btc-bitcoin',
+  ethereum: 'eth-ethereum',
+  binancecoin: 'bnb-binance-coin',
+  solana: 'sol-solana',
+  ripple: 'xrp-xrp',
+  tron: 'trx-tron'
 };
 
 function isAddress(value) {
@@ -160,55 +169,54 @@ async function fetchCoinGeckoMarket(page = 1) {
   return data.map(normalizeCoinGecko);
 }
 
-// منبع جایگزین CoinCap
-async function fetchCoinCapMarket(page = 1) {
+// منبع جایگزین بازار: CoinPaprika
+async function fetchPaprikaMarket(page = 1) {
   const safePage = Math.max(1, Number(page) || 1);
-  const offset = (safePage - 1) * PAGE_SIZE;
+  const start = (safePage - 1) * PAGE_SIZE + 1;
 
-  const result = await getJSON(
-    `${COINCAP_API}/assets?limit=${PAGE_SIZE}&offset=${offset}`
+  const data = await getJSON(
+    `${PAPRIKA_API}/tickers?quotes=USD&limit=${PAGE_SIZE}&start=${start}`
   );
 
-  const assets = result?.data;
-
-  if (!Array.isArray(assets) || !assets.length) {
-    throw new Error('CoinCap اطلاعاتی برنگرداند');
+  if (!Array.isArray(data) || !data.length) {
+    throw new Error('CoinPaprika اطلاعاتی برنگرداند');
   }
 
-  return assets.map((coin, index) => ({
-    id: `coincap:${coin.id}`,
-    kind: 'coincap',
+  return data.map((coin, index) => ({
+    id: `paprika:${coin.id}`,
+    coinId: coin.id,
+    kind: 'paprika',
+
     name: coin.name,
     symbol: coin.symbol,
     image: '',
 
-    current_price: toNumber(coin.priceUsd),
-    market_cap: toNumber(coin.marketCapUsd),
+    current_price: toNumber(coin.quotes?.USD?.price),
+    market_cap: toNumber(coin.quotes?.USD?.market_cap),
     fully_diluted_valuation: null,
-
-    total_volume: toNumber(coin.volumeUsd24Hr),
+    total_volume: toNumber(coin.quotes?.USD?.volume_24h),
 
     price_change_percentage_24h:
-      toNumber(coin.changePercent24Hr),
-
-    market_cap_rank: Number(coin.rank) || index + 1,
+      toNumber(coin.quotes?.USD?.percent_change_24h),
 
     high_24h: null,
     low_24h: null,
 
-    circulating_supply: toNumber(coin.supply),
-    total_supply: null,
-    max_supply: toNumber(coin.maxSupply),
+    circulating_supply: toNumber(coin.circulating_supply),
+    total_supply: toNumber(coin.total_supply),
+    max_supply: toNumber(coin.max_supply),
+
+    market_cap_rank: toNumber(coin.rank) || start + index,
 
     sparkline_in_7d: null,
 
-    dataSource: 'CoinCap',
-    source: 'CoinCap',
-    network: 'CoinCap'
+    source: 'CoinPaprika',
+    dataSource: 'CoinPaprika',
+    network: 'CoinPaprika'
   }));
 }
 
-// منبع جایگزین Binance
+// منبع جایگزین بازار: Binance
 async function fetchBinanceMarket() {
   const data = await getJSON(
     `${BINANCE_API}/ticker/24hr`
@@ -243,7 +251,6 @@ async function fetchBinanceMarket() {
 
       market_cap: null,
       fully_diluted_valuation: null,
-
       total_volume: toNumber(item.quoteVolume),
 
       price_change_percentage_24h:
@@ -267,15 +274,12 @@ async function fetchBinanceMarket() {
   });
 }// دریافت بازار و مشخص‌کردن منبع اطلاعات
 export async function fetchMarketCoins(page = 1) {
-  const addSource = (items, source) =>
-    items.map((item) => ({
-      ...item,
-      dataSource: source
-    }));
-
   try {
     const data = await fetchCoinGeckoMarket(page);
-    return addSource(data, 'CoinGecko');
+    return data.map(item => ({
+      ...item,
+      dataSource: 'CoinGecko'
+    }));
   } catch (coinGeckoError) {
     if (Number(page) !== 1) {
       throw coinGeckoError;
@@ -286,15 +290,21 @@ export async function fetchMarketCoins(page = 1) {
     ];
 
     try {
-      const data = await fetchCoinCapMarket(page);
-      return addSource(data, 'CoinCap');
+      const data = await fetchPaprikaMarket(page);
+      return data.map(item => ({
+        ...item,
+        dataSource: 'CoinPaprika'
+      }));
     } catch (error) {
-      errors.push(error?.message || 'CoinCap unavailable');
+      errors.push(error?.message || 'CoinPaprika unavailable');
     }
 
     try {
       const data = await fetchBinanceMarket();
-      return addSource(data, 'Binance');
+      return data.map(item => ({
+        ...item,
+        dataSource: 'Binance'
+      }));
     } catch (error) {
       errors.push(error?.message || 'Binance unavailable');
     }
@@ -312,8 +322,8 @@ export async function fetchMoreMarketCoins(page = 2) {
     return await fetchCoinGeckoMarket(page);
   } catch (coinGeckoError) {
     try {
-      return await fetchCoinCapMarket(page);
-    } catch (coinCapError) {
+      return await fetchPaprikaMarket(page);
+    } catch (paprikaError) {
       return [];
     }
   }
@@ -354,7 +364,7 @@ async function searchCoinGecko(query) {
       );
     }
   } catch (error) {
-    // نتایج جستجو بدون قیمت نیز قابل نمایش نیستند.
+    // اگر قیمت پیدا نشود، نتیجه بدون قیمت نمایش داده نمی‌شود.
   }
 
   return coins.map(coin => {
@@ -363,13 +373,10 @@ async function searchCoinGecko(query) {
     return {
       ...normalizeCoinGecko({
         ...market,
-
         id: coin.id,
         name: coin.name,
         symbol: coin.symbol,
-
         image: market.image || coin.thumb || '',
-
         market_cap_rank:
           market.market_cap_rank ||
           coin.market_cap_rank ||
@@ -379,10 +386,115 @@ async function searchCoinGecko(query) {
       id: `cg:${coin.id}`,
       kind: 'coingecko',
       coinId: coin.id,
-
       source: 'CoinGecko'
     };
   });
+}
+
+// جستجوی CoinPaprika برای پیدا کردن شناسه درست ارز
+async function searchPaprikaCoin(query) {
+  const cleanQuery = String(query || '').trim();
+
+  if (!cleanQuery || isAddress(cleanQuery)) {
+    return null;
+  }
+
+  const knownId = PAPRIKA_IDS[cleanQuery.toLowerCase()];
+
+  if (knownId) {
+    return knownId;
+  }
+
+  const data = await getJSON(
+    `${PAPRIKA_API}/search/?q=${encodeURIComponent(cleanQuery)}` +
+    `&c=currencies&limit=10`
+  );
+
+  const currencies = Array.isArray(data.currencies)
+    ? data.currencies
+    : [];
+
+  const q = cleanQuery.toLowerCase();
+
+  const matches = currencies.filter(coin =>
+    String(coin.symbol || '').toLowerCase() === q
+  );
+
+  const exactName = matches.find(coin =>
+    String(coin.name || '').toLowerCase() === q
+  );
+
+  if (exactName) return exactName.id;
+
+  if (matches.length === 1) return matches[0].id;
+
+  return null;
+}
+
+// دریافت پروفایل رسمی ارز از CoinPaprika
+async function fetchPaprikaProfile(coinId) {
+  if (!coinId) return null;
+
+  const data = await getJSON(
+    `${PAPRIKA_API}/coins/${encodeURIComponent(coinId)}`
+  );
+
+  const links = Array.isArray(data.links)
+    ? data.links
+    : [];
+
+  const websiteLink = links.find(item =>
+    item.type === 'website' &&
+    Array.isArray(item.links) &&
+    item.links.length
+  );
+
+  const homepage =
+    websiteLink?.links?.find(Boolean) || '';
+
+  return {
+    description:
+      typeof data.description === 'string'
+        ? data.description
+        : '',
+
+    homepage,
+
+    whitepaper:
+      links.find(item => item.type === 'whitepaper')
+        ?.links?.find(Boolean) || '',
+
+    paprikaId: data.id || coinId
+  };
+}
+
+// دریافت مستقیم ارزهای اصلی در صورت نبودن در نتیجه جستجو
+async function fetchCanonicalSearchCoin(coinId) {
+  const url =
+    `${API}/coins/markets` +
+    `?vs_currency=usd` +
+    `&ids=${encodeURIComponent(coinId)}` +
+    `&sparkline=true` +
+    `&price_change_percentage=24h`;
+
+  const data = await getJSON(url);
+
+  if (!Array.isArray(data)) return null;
+
+  const coin = data.find(item => item.id === coinId);
+
+  if (!coin || !(Number(coin.current_price) > 0)) {
+    return null;
+  }
+
+  return {
+    ...normalizeCoinGecko(coin),
+    id: `cg:${coinId}`,
+    kind: 'coingecko',
+    coinId,
+    source: 'CoinGecko',
+    dataSource: 'CoinGecko'
+  };
 }
 
 // جستجوی توکن و قرارداد در DexScreener
@@ -404,9 +516,18 @@ async function searchDexScreener(query) {
 
   return pairs
     .filter(pair => {
-      const address = String(pair.baseToken?.address || '').toLowerCase();
-      const symbol = String(pair.baseToken?.symbol || '').trim().toLowerCase();
-      const name = String(pair.baseToken?.name || '').trim().toLowerCase();
+      const address = String(
+        pair.baseToken?.address || ''
+      ).toLowerCase();
+
+      const symbol = String(
+        pair.baseToken?.symbol || ''
+      ).trim().toLowerCase();
+
+      const name = String(
+        pair.baseToken?.name || ''
+      ).trim().toLowerCase();
+
       const price = toNumber(pair.priceUsd);
       const liquidity = toNumber(pair.liquidity?.usd) || 0;
       const volume = toNumber(pair.volume?.h24) || 0;
@@ -423,7 +544,7 @@ async function searchDexScreener(query) {
 
       if (symbol === q) return true;
 
-return liquidity >= 10000 && volume >= 1000;
+      return liquidity >= 10000 && volume >= 1000;
     })
     .map(pair => {
       const address = pair.baseToken.address;
@@ -447,15 +568,9 @@ return liquidity >= 10000 && volume >= 1000;
           toNumber(pair.priceChange?.h24),
 
         market_cap: toNumber(pair.marketCap),
-
-        fully_diluted_valuation:
-          toNumber(pair.fdv),
-
-        total_volume:
-          toNumber(pair.volume?.h24),
-
-        liquidity:
-          toNumber(pair.liquidity?.usd),
+        fully_diluted_valuation: toNumber(pair.fdv),
+        total_volume: toNumber(pair.volume?.h24),
+        liquidity: toNumber(pair.liquidity?.usd),
 
         high_24h: null,
         low_24h: null,
@@ -471,11 +586,9 @@ return liquidity >= 10000 && volume >= 1000;
         pairAddress: pair.pairAddress || '',
 
         dexUrl: pair.url || '',
-
         explorerUrl: explorerUrl(chain, address),
 
-        pairCreatedAt:
-          toNumber(pair.pairCreatedAt),
+        pairCreatedAt: toNumber(pair.pairCreatedAt),
 
         sparkline_in_7d: null
       };
@@ -547,34 +660,7 @@ function removeDuplicates(items, query = '') {
       (Number(a.liquidity) || 0)
     );
   });
-}
-
-// دریافت مستقیم ارزهای اصلی در صورت نبودن در نتیجه جستجو
-async function fetchCanonicalSearchCoin(coinId) {
-  const url =
-    `${API}/coins/markets` +
-    `?vs_currency=usd` +
-    `&ids=${encodeURIComponent(coinId)}` +
-    `&sparkline=true` +
-    `&price_change_percentage=24h`;
-
-  const data = await getJSON(url);
-  if (!Array.isArray(data)) return null;
-
-  const coin = data.find(item => item.id === coinId);
-  if (!coin || !(Number(coin.current_price) > 0)) return null;
-
-  return {
-    ...normalizeCoinGecko(coin),
-    id: `cg:${coinId}`,
-    kind: 'coingecko',
-    coinId,
-    source: 'CoinGecko',
-    dataSource: 'CoinGecko'
-  };
-}
-
-// جستجوی هم‌زمان در CoinGecko و DexScreener
+}// جستجوی هم‌زمان در CoinGecko و DexScreener
 export async function searchMarketAssets(query) {
   const q = String(query || '').trim();
 
@@ -587,7 +673,7 @@ export async function searchMarketAssets(query) {
     searchDexScreener(q)
   ]);
 
-  const coins =
+  let coins =
     results[0].status === 'fulfilled'
       ? results[0].value
       : [];
@@ -601,10 +687,59 @@ export async function searchMarketAssets(query) {
     throw new Error('سرویس‌های جستجو در دسترس نیستند');
   }
 
-  const pricedCoins = coins.filter(coin =>
-    Number.isFinite(Number(coin.current_price)) &&
+  let paprikaCoin = null;
+
+  // اگر CoinGecko نتیجه نداشت، شناسه ارز را از CoinPaprika پیدا کن.
+  if (!addressQuery && !coins.some(coin =>
     Number(coin.current_price) > 0
-  );
+  )) {
+    try {
+      const paprikaId = await searchPaprikaCoin(q);
+
+      if (paprikaId) {
+        const data = await getJSON(
+          `${PAPRIKA_API}/tickers/${encodeURIComponent(paprikaId)}?quotes=USD`
+        );
+
+        if (data && Number(data.quotes?.USD?.price) > 0) {
+          paprikaCoin = {
+            id: `paprika:${data.id}`,
+            coinId: data.id,
+            kind: 'paprika',
+
+            name: data.name,
+            symbol: data.symbol,
+            image: '',
+
+            current_price: toNumber(data.quotes?.USD?.price),
+            market_cap: toNumber(data.quotes?.USD?.market_cap),
+            fully_diluted_valuation: null,
+            total_volume: toNumber(data.quotes?.USD?.volume_24h),
+
+            price_change_percentage_24h:
+              toNumber(data.quotes?.USD?.percent_change_24h),
+
+            high_24h: null,
+            low_24h: null,
+
+            circulating_supply: toNumber(data.circulating_supply),
+            total_supply: toNumber(data.total_supply),
+            max_supply: toNumber(data.max_supply),
+
+            market_cap_rank: toNumber(data.rank),
+
+            sparkline_in_7d: null,
+
+            source: 'CoinPaprika',
+            dataSource: 'CoinPaprika',
+            network: 'CoinPaprika'
+          };
+        }
+      }
+    } catch (error) {
+      console.warn('CoinPaprika search unavailable:', error);
+    }
+  }
 
   const canonicalIds = {
     bnb: 'binancecoin',
@@ -619,10 +754,9 @@ export async function searchMarketAssets(query) {
   const canonicalId = canonicalIds[q.toLowerCase()];
   let canonicalCoin = null;
 
-  // اگر جستجوی معمولی ارز اصلی را پیدا نکرد، آن را مستقیم دریافت کن.
   if (
     canonicalId &&
-    !pricedCoins.some(coin =>
+    !coins.some(coin =>
       coin.kind === 'coingecko' && coin.coinId === canonicalId
     )
   ) {
@@ -633,10 +767,16 @@ export async function searchMarketAssets(query) {
     }
   }
 
+  const pricedCoins = coins.filter(coin =>
+    Number.isFinite(Number(coin.current_price)) &&
+    Number(coin.current_price) > 0
+  );
+
   const assets = removeDuplicates(
     [
       ...pricedCoins,
       ...(canonicalCoin ? [canonicalCoin] : []),
+      ...(paprikaCoin ? [paprikaCoin] : []),
       ...tokens
     ],
     q
@@ -659,6 +799,7 @@ export async function searchMarketAssets(query) {
 
   return assets.slice(0, addressQuery ? 30 : 40);
 }
+
 // دریافت جزئیات CoinGecko
 async function fetchCoinGeckoDetails(asset) {
   const data = await getJSON(
@@ -707,6 +848,33 @@ async function fetchCoinGeckoDetails(asset) {
     '';
 
   const sparkline = market.sparkline_7d?.price;
+
+  const description =
+    typeof data.description?.en === 'string'
+      ? data.description.en
+      : '';
+
+  const homepage =
+    Array.isArray(links.homepage)
+      ? links.homepage.find(Boolean) || ''
+      : '';
+
+  let officialProfile = null;
+
+  // اگر توضیحات یا وب‌سایت خالی باشد، CoinPaprika را بررسی کن.
+  if (!description || !homepage) {
+    try {
+      const paprikaId =
+        PAPRIKA_IDS[canonicalCoinId] ||
+        await searchPaprikaCoin(asset.symbol || asset.name);
+
+      if (paprikaId) {
+        officialProfile = await fetchPaprikaProfile(paprikaId);
+      }
+    } catch (error) {
+      console.warn('CoinPaprika profile unavailable:', error);
+    }
+  }
 
   return {
     ...asset,
@@ -778,16 +946,19 @@ async function fetchCoinGeckoDetails(asset) {
       asset.market_cap_rank ?? null,
 
     description:
-      typeof data.description?.en === 'string'
-        ? data.description.en
-        : '',
+      description ||
+      officialProfile?.description ||
+      '',
 
     homepage:
-      Array.isArray(links.homepage)
-        ? links.homepage.find(Boolean) || ''
-        : '',
+      homepage ||
+      officialProfile?.homepage ||
+      '',
 
-    whitepaper: links.whitepaper || '',
+    whitepaper:
+      links.whitepaper ||
+      officialProfile?.whitepaper ||
+      '',
 
     chainId: isNativeBnb
       ? 'bsc'
@@ -802,7 +973,6 @@ async function fetchCoinGeckoDetails(asset) {
           : asset.network || '',
 
     tokenAddress: isNativeBnb ? '' : contractAddress,
-
     contractAddress: isNativeBnb ? '' : contractAddress,
 
     explorerUrl: isNativeBnb
@@ -818,6 +988,88 @@ async function fetchCoinGeckoDetails(asset) {
     dataSource: 'CoinGecko'
   };
 }
+
+// دریافت پروفایل و جزئیات CoinPaprika
+async function fetchPaprikaDetails(asset) {
+  const coinId = asset.coinId ||
+    await searchPaprikaCoin(asset.symbol || asset.name);
+
+  if (!coinId) return asset;
+
+  const [tickerResult, profileResult] = await Promise.allSettled([
+    getJSON(
+      `${PAPRIKA_API}/tickers/${encodeURIComponent(coinId)}?quotes=USD`
+    ),
+    fetchPaprikaProfile(coinId)
+  ]);
+
+  const ticker =
+    tickerResult.status === 'fulfilled'
+      ? tickerResult.value
+      : null;
+
+  const profile =
+    profileResult.status === 'fulfilled'
+      ? profileResult.value
+      : null;
+
+  const quote = ticker?.quotes?.USD || {};
+
+  return {
+    ...asset,
+
+    name: ticker?.name || asset.name,
+    symbol: ticker?.symbol || asset.symbol,
+
+    current_price:
+      toNumber(quote.price) ?? asset.current_price,
+
+    market_cap:
+      toNumber(quote.market_cap) ?? asset.market_cap,
+
+    total_volume:
+      toNumber(quote.volume_24h) ?? asset.total_volume,
+
+    price_change_percentage_24h:
+      toNumber(quote.percent_change_24h) ??
+      asset.price_change_percentage_24h,
+
+    circulating_supply:
+      toNumber(ticker?.circulating_supply) ??
+      asset.circulating_supply,
+
+    total_supply:
+      toNumber(ticker?.total_supply) ??
+      asset.total_supply,
+
+    max_supply:
+      toNumber(ticker?.max_supply) ??
+      asset.max_supply,
+
+    market_cap_rank:
+      toNumber(ticker?.rank) ??
+      asset.market_cap_rank,
+
+    description:
+      profile?.description ||
+      asset.description ||
+      '',
+
+    homepage:
+      profile?.homepage ||
+      asset.homepage ||
+      '',
+
+    whitepaper:
+      profile?.whitepaper ||
+      asset.whitepaper ||
+      '',
+
+    source: 'CoinPaprika',
+    dataSource: 'CoinPaprika'
+  };
+}
+
 // دریافت جزئیات DexScreener
 async function fetchDexDetails(asset) {
   if (!asset.tokenAddress) return asset;
@@ -944,40 +1196,6 @@ async function fetchDexDetails(asset) {
   return updated;
 }
 
-// جزئیات تکمیلی دارایی‌های CoinCap
-async function fetchCoinCapDetails(asset) {
-  const rawId = String(asset.coinId || asset.id || '')
-    .replace(/^coincap:/i, '');
-
-  if (!rawId) return asset;
-
-  const result = await getJSON(
-    `${COINCAP_API}/assets/${encodeURIComponent(rawId)}`
-  );
-
-  const data = result?.data;
-  if (!data) return asset;
-
-  return {
-    ...asset,
-    name: data.name || asset.name,
-    symbol: data.symbol || asset.symbol,
-    current_price: toNumber(data.priceUsd) ?? asset.current_price,
-    market_cap: toNumber(data.marketCapUsd) ?? asset.market_cap,
-    total_volume: toNumber(data.volumeUsd24Hr) ?? asset.total_volume,
-    price_change_percentage_24h:
-      toNumber(data.changePercent24Hr) ??
-      asset.price_change_percentage_24h,
-    circulating_supply:
-      toNumber(data.supply) ?? asset.circulating_supply,
-    max_supply: toNumber(data.maxSupply) ?? asset.max_supply,
-    market_cap_rank:
-      toNumber(data.rank) ?? asset.market_cap_rank,
-    source: 'CoinCap',
-    dataSource: 'CoinCap'
-  };
-}
-
 // جزئیات ۲۴ ساعته دارایی‌های Binance
 async function fetchBinanceDetails(asset) {
   const symbol = String(asset.symbol || '')
@@ -992,13 +1210,23 @@ async function fetchBinanceDetails(asset) {
 
   return {
     ...asset,
-    current_price: toNumber(result.lastPrice) ?? asset.current_price,
-    high_24h: toNumber(result.highPrice) ?? asset.high_24h,
-    low_24h: toNumber(result.lowPrice) ?? asset.low_24h,
-    total_volume: toNumber(result.quoteVolume) ?? asset.total_volume,
+
+    current_price:
+      toNumber(result.lastPrice) ?? asset.current_price,
+
+    high_24h:
+      toNumber(result.highPrice) ?? asset.high_24h,
+
+    low_24h:
+      toNumber(result.lowPrice) ?? asset.low_24h,
+
+    total_volume:
+      toNumber(result.quoteVolume) ?? asset.total_volume,
+
     price_change_percentage_24h:
       toNumber(result.priceChangePercent) ??
       asset.price_change_percentage_24h,
+
     source: 'Binance',
     dataSource: 'Binance'
   };
@@ -1007,15 +1235,35 @@ async function fetchBinanceDetails(asset) {
 // دریافت جزئیات ارز بدون حافظه موقت
 async function fetchCoinMarketUncached(asset) {
   if (asset.kind === 'coingecko') {
-    return await fetchCoinGeckoDetails(asset);
+    try {
+      const details = await fetchCoinGeckoDetails(asset);
+
+      if (
+        details.description ||
+        details.homepage
+      ) {
+        return details;
+      }
+
+      return await fetchPaprikaDetails(details);
+    } catch (error) {
+      console.warn('CoinGecko details failed:', error);
+
+      try {
+        return await fetchPaprikaDetails(asset);
+      } catch (paprikaError) {
+        console.warn('CoinPaprika details failed:', paprikaError);
+        return asset;
+      }
+    }
+  }
+
+  if (asset.kind === 'paprika') {
+    return await fetchPaprikaDetails(asset);
   }
 
   if (asset.kind === 'dex') {
     return await fetchDexDetails(asset);
-  }
-
-  if (asset.kind === 'coincap') {
-    return await fetchCoinCapDetails(asset);
   }
 
   if (asset.kind === 'binance') {
