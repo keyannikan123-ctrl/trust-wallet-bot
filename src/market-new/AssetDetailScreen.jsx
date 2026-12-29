@@ -121,7 +121,8 @@ export default function AssetDetailScreen({
     ['پایین‌ترین قیمت ۲۴ ساعت', money(coin.low_24h)],
     ['بالاترین قیمت تاریخی', money(coin.ath)],
     ['پایین‌ترین قیمت تاریخی', money(coin.atl)],
-    ['عرضه در گردش', compact(coin.circulating_supply)],
+        ['عرضه در گردش', compact(coin.circulating_supply)],
+    ['عرضه کل', compact(coin.total_supply)],
     ['حداکثر عرضه', compact(coin.max_supply)],
     ['ارزش رقیق‌شده', money(coin.fully_diluted_valuation)],
   ];
