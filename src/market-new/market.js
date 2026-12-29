@@ -133,7 +133,8 @@ function normalizeDexPair(pair) {
     image: pair.info?.imageUrl || '',
 
     current_price: numberOrNull(pair.priceUsd),
-    market_cap: numberOrNull(pair.marketCap ?? pair.fdv),
+        market_cap: numberOrNull(pair.marketCap ?? pair.fdv),
+    fully_diluted_valuation: numberOrNull(pair.fdv),
     market_cap_rank: null,
     total_volume: numberOrNull(pair.volume?.h24),
 
@@ -461,9 +462,16 @@ async function fetchDexDetails(coin) {
 
   if (!pair) return coin;
 
+    const normalized = normalizeDexPair(pair);
+
+  const isSmartGlobalSgt =
+    String(pair.chainId || '').toLowerCase() === 'bsc' &&
+    String(pair.baseToken?.address || address).toLowerCase() ===
+      '0x227c706300ad4df617358e51de443c6dc466353e';
+
   return {
     ...coin,
-    ...normalizeDexPair(pair),
+    ...normalized,
 
     name: pair.baseToken?.name || coin.name,
 
@@ -476,6 +484,13 @@ async function fetchDexDetails(coin) {
 
     tokenAddress:
       pair.baseToken?.address || address,
+
+    ...(isSmartGlobalSgt ? {
+      total_supply: 20000000,
+      max_supply: 20000000,
+      description:
+        'SmartGlobalToken (SGT) توکن اکوسیستم Smart Global روی شبکه BNB Smart Chain است. حداکثر عرضه ثابت اعلام‌شده برای این قرارداد ۲۰٬۰۰۰٬۰۰۰ SGT است.',
+    } : {}),
 
     high_24h: coin.high_24h ?? null,
     low_24h: coin.low_24h ?? null,
