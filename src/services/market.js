@@ -1153,6 +1153,20 @@ async function fetchDexDetails(asset) {
   };
 
   // اطلاعات ۲۴ ساعته قرارداد اصلی PEPE
+  // اطلاعات تأییدشده SmartGlobalToken (SGT)
+  const isSmartGlobalSgt =
+    String(pair.chainId || '').toLowerCase() === 'bsc' &&
+    address === '0x227c706300ad4df617358e51de443c6dc466353e';
+
+  if (isSmartGlobalSgt) {
+    Object.assign(updated, {
+      total_supply: 20000000,
+      max_supply: 20000000,
+      description:
+        'SmartGlobalToken (SGT) توکن اکوسیستم Smart Global روی شبکه BNB Smart Chain است. حداکثر عرضه ثابت اعلام‌شده برای این قرارداد ۲۰٬۰۰۰٬۰۰۰ SGT است.'
+    });
+  }
+
   if (
     address === PEPE_ETH_ADDRESS.toLowerCase() &&
     String(pair.chainId).toLowerCase() === 'ethereum'
