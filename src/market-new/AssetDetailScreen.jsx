@@ -1,4 +1,3 @@
-
 import React from 'react';
 import MarketIntelligence from './MarketIntelligence';
 import MarketWalletBalance from './MarketWalletBalance';
@@ -42,7 +41,6 @@ const percent = (value) => {
   ) return 'ناموجود';
 
   const n = Number(value);
-
   return `${n > 0 ? '+' : ''}${n.toFixed(2)}%`;
 };
 
@@ -84,12 +82,22 @@ export default function AssetDetailScreen({
   loading = false,
   walletAddress = '',
   network = '',
+  favorites = [],
   onBack,
   onSetAlert,
   isFavorite = false,
   onToggleFavorite,
 }) {
   if (!coin) return null;
+
+  const favoriteId =
+    coin.coinId || coin.id || coin.pairAddress || coin.address || '';
+
+  const favoriteActive =
+    isFavorite || favorites.includes(favoriteId);
+
+  const displayNetwork =
+    network || coin.network || coin.chainId || 'نامشخص';
 
   const symbol = String(coin.symbol || '').toUpperCase();
   const change = Number(coin.price_change_percentage_24h);
@@ -112,31 +120,40 @@ export default function AssetDetailScreen({
     : coin.homepage || coin.website || '';
 
   const explorer = getExplorer(coin, network);
+
+  // محاسبه عرضه فقط در صورت وجود اطلاعات معتبر
+  const hasSupplyValues =
+    coin.circulating_supply != null &&
+    coin.total_supply != null &&
+    coin.circulating_supply !== '' &&
+    coin.total_supply !== '';
+
   const circulatingSupply = Number(coin.circulating_supply);
   const totalSupply = Number(coin.total_supply);
 
   const hasSupplySplit =
-    coin.circulating_supply != null &&
-    coin.total_supply != null &&
+    hasSupplyValues &&
     Number.isFinite(circulatingSupply) &&
     Number.isFinite(totalSupply) &&
     circulatingSupply >= 0 &&
+    totalSupply > 0 &&
     totalSupply >= circulatingSupply;
 
   const outsideSupply = hasSupplySplit
     ? totalSupply - circulatingSupply
     : null;
 
-  const releasedPercent = hasSupplySplit && totalSupply > 0
-    ? circulatingSupply / totalSupply * 100
+  const releasedPercent = hasSupplySplit
+    ? (circulatingSupply / totalSupply) * 100
     : null;
 
-  const outsidePercent = hasSupplySplit && totalSupply > 0
-    ? outsideSupply / totalSupply * 100
+  const outsidePercent = hasSupplySplit
+    ? (outsideSupply / totalSupply) * 100
     : null;
 
   const supplyPercentText = (value) =>
     value === null ? '—' : `${value.toFixed(2)}٪`;
+
   const stats = [
     ['رتبه بازار', coin.market_cap_rank ? `#${coin.market_cap_rank}` : '—'],
     ['ارزش بازار', money(coin.market_cap)],
@@ -146,14 +163,20 @@ export default function AssetDetailScreen({
     ['بالاترین قیمت تاریخی', money(coin.ath)],
     ['پایین‌ترین قیمت تاریخی', money(coin.atl)],
     ['عرضه در گردش', compact(coin.circulating_supply)],
-['عرضه کل', compact(coin.total_supply)],
-['حداکثر عرضه', compact(coin.max_supply)],
-['آزادشده (در گردش)', hasSupplySplit
-  ? `${compact(circulatingSupply)} · ${supplyPercentText(releasedPercent)}`
-  : 'ناموجود'],
-['خارج از گردش (برآوردی)', hasSupplySplit
-  ? `${compact(outsideSupply)} · ${supplyPercentText(outsidePercent)}`
-  : 'ناموجود'],
+    ['عرضه کل', compact(coin.total_supply)],
+    ['حداکثر عرضه', compact(coin.max_supply)],
+    [
+      'آزادشده (در گردش)',
+      hasSupplySplit
+        ? `${compact(circulatingSupply)} · ${supplyPercentText(releasedPercent)}`
+        : 'اطلاعات موجود نیست',
+    ],
+    [
+      'خارج از گردش (برآوردی)',
+      hasSupplySplit
+        ? `${compact(outsideSupply)} · ${supplyPercentText(outsidePercent)}`
+        : 'اطلاعات موجود نیست',
+    ],
     ['ارزش رقیق‌شده', money(coin.fully_diluted_valuation)],
   ];
 
@@ -519,11 +542,11 @@ export default function AssetDetailScreen({
 
             <button
               type="button"
-              className={isFavorite ? 'ad-star active' : 'ad-star'}
-              onClick={() => onToggleFavorite?.(coin)}
+              className={favoriteActive ? 'ad-star active' : 'ad-star'}
+              onClick={() => onToggleFavorite?.(favoriteId)}
               aria-label="علاقه‌مندی"
             >
-              {isFavorite ? '★' : '☆'}
+              {favoriteActive ? '★' : '☆'}
             </button>
           </header>
 
@@ -536,7 +559,8 @@ export default function AssetDetailScreen({
 
             <div className="ad-name">
               <h1>{coin.name || symbol}</h1>
-              <p>{symbol} · {network || coin.network || 'بازار جهانی'}</p>
+              <p>{symbol} · {displayNetwork}</p>
+
               <small>
                 {coin.kind === 'dex'
                   ? 'توکن بازار غیرمتمرکز'
@@ -589,7 +613,7 @@ export default function AssetDetailScreen({
           <section className="ad-panel">
             <div className="ad-heading">
               <h2>آمار و مشخصات بازار</h2>
-              <p>اطلاعات واقعی ارائه‌شده توسط منبع داده</p>
+              <p>اطلاعات ارائه‌شده توسط منبع داده</p>
             </div>
 
             <div className="ad-grid">
@@ -610,9 +634,7 @@ export default function AssetDetailScreen({
 
             <div className="ad-network-row">
               <span>شبکه</span>
-              <strong>
-                {network || coin.network || coin.chainId || 'نامشخص'}
-              </strong>
+              <strong>{displayNetwork}</strong>
             </div>
 
             {contract ? (
@@ -673,9 +695,7 @@ export default function AssetDetailScreen({
           <section className="ad-panel">
             <div className="ad-heading">
               <h2>هشدار قیمت</h2>
-              <p>
-                تغییرات قیمت این ارز را دنبال کن.
-              </p>
+              <p>تغییرات قیمت این ارز را دنبال کن.</p>
             </div>
 
             <button
@@ -689,6 +709,7 @@ export default function AssetDetailScreen({
 
           <p className="ad-note">
             اطلاعات ممکن است با تأخیر یا محدودیت منبع نمایش داده شود.
+            مقدار خارج از گردش یک برآورد است و به معنی قفل‌بودن توکن نیست.
             موجودی کیف پول فقط خوانده می‌شود. این صفحه توصیه خرید یا فروش نیست.
           </p>
 
