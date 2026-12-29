@@ -11,6 +11,18 @@ import { CHAIN_ID, CONTRACTS } from './contracts/addresses';
 import { bankAbi, payAbi } from './contracts/abi';
 import { tok } from './utils/format';
 
+const colors = {
+  panel: '#10243a',
+  card: '#142d46',
+  border: '#31506b',
+  text: '#eaf3ff',
+  muted: '#a9bdd1',
+  accent: '#66dfd0',
+  warning: '#ffd28a',
+  danger: '#ff9292',
+  success: '#8ce3ad',
+};
+
 function errorText(error) {
   if (!error) return '';
   return (
@@ -30,6 +42,35 @@ function toBigInt(value) {
   }
 }
 
+function StatCard({ label, value }) {
+  return (
+    <div
+      style={{
+        background: colors.card,
+        border: `1px solid ${colors.border}`,
+        borderRadius: 12,
+        padding: 12,
+        minWidth: 0,
+      }}
+    >
+      <div style={{ color: colors.muted, fontSize: 12 }}>
+        {label}
+      </div>
+      <div
+        style={{
+          color: colors.text,
+          fontSize: 17,
+          fontWeight: 800,
+          marginTop: 7,
+          overflowWrap: 'anywhere',
+        }}
+      >
+        {value ?? '—'}
+      </div>
+    </div>
+  );
+}
+
 function ActionPanel({
   title,
   mode,
@@ -41,7 +82,7 @@ function ActionPanel({
 }) {
   const [checking, setChecking] = useState(false);
   const [txHash, setTxHash] = useState(undefined);
-  const [verifiedDataUpdatedAt, setVerifiedDataUpdatedAt] = useState(0);
+  const [verifiedAt, setVerifiedAt] = useState(0);
 
   const {
     writeContractAsync,
@@ -52,42 +93,17 @@ function ActionPanel({
   const receipt = useWaitForTransactionReceipt({
     hash: txHash,
     chainId: CHAIN_ID,
-    query: {
-      enabled: Boolean(txHash),
-    },
+    query: { enabled: Boolean(txHash) },
   });
 
   useEffect(() => {
     if (
-      verifiedDataUpdatedAt &&
-      simulation.dataUpdatedAt !== verifiedDataUpdatedAt
+      verifiedAt &&
+      simulation.dataUpdatedAt !== verifiedAt
     ) {
-      setVerifiedDataUpdatedAt(0);
+      setVerifiedAt(0);
     }
-  }, [simulation.dataUpdatedAt, verifiedDataUpdatedAt]);
-
-  async function checkAgain() {
-    if (!simulation.refetch || checking || simulation.isFetching) return;
-
-    try {
-      setChecking(true);
-      setVerifiedDataUpdatedAt(0);
-
-      const result = await simulation.refetch();
-
-      if (
-        result.data?.request &&
-        !result.isError &&
-        result.dataUpdatedAt
-      ) {
-        setVerifiedDataUpdatedAt(result.dataUpdatedAt);
-      }
-    } catch {
-      setVerifiedDataUpdatedAt(0);
-    } finally {
-      setChecking(false);
-    }
-  }
+  }, [simulation.dataUpdatedAt, verifiedAt]);
 
   const simulationAvailable = Boolean(
     simulation.data?.request &&
@@ -96,13 +112,40 @@ function ActionPanel({
     !simulation.isPending
   );
 
-  const manuallyVerified = Boolean(
-    verifiedDataUpdatedAt &&
-    verifiedDataUpdatedAt === simulation.dataUpdatedAt
+  const simulationReady = Boolean(
+    simulationAvailable &&
+    verifiedAt &&
+    verifiedAt === simulation.dataUpdatedAt
   );
 
-  const simulationReady = simulationAvailable && manuallyVerified;
   const busy = checking || simulation.isFetching || isSending;
+
+  async function checkAgain() {
+    if (
+      !simulation.refetch ||
+      checking ||
+      simulation.isFetching
+    ) return;
+
+    try {
+      setChecking(true);
+      setVerifiedAt(0);
+
+      const result = await simulation.refetch();
+
+      if (
+        result.data?.request &&
+        !result.isError &&
+        result.dataUpdatedAt
+      ) {
+        setVerifiedAt(result.dataUpdatedAt);
+      }
+    } catch {
+      setVerifiedAt(0);
+    } finally {
+      setChecking(false);
+    }
+  }
 
   async function sendTransaction() {
     if (
@@ -110,13 +153,9 @@ function ActionPanel({
       mode !== 'MANUAL' ||
       !simulationReady ||
       !simulation.data?.request ||
-      simulation.isError ||
-      simulation.isFetching ||
       gateOk !== true ||
-      isSending
-    ) {
-      return;
-    }
+      busy
+    ) return;
 
     try {
       setTxHash(undefined);
@@ -128,69 +167,123 @@ function ActionPanel({
 
       setTxHash(hash);
     } catch {
-      // خطای ارسال در بخش sendError نمایش داده می‌شود.
+      // خطا در sendError نمایش داده می‌شود.
     }
   }
 
-  return (
-    <div
-      style={{
-        border: '1px solid #8885',
-        borderRadius: 12,
-        padding: 14,
-        margin: '14px 0',
-      }}
-    >
-      <h4>{title}</h4>
-      <p>{description}</p>
+  const box = {
+    background: colors.card,
+    border: `1px solid ${colors.border}`,
+    borderRadius: 14,
+    padding: 15,
+    marginTop: 14,
+  };
 
-      <p>
-        حالت فعلی: <b>{mode}</b>
+  return (
+    <div style={box}>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 10,
+          flexWrap: 'wrap',
+        }}
+      >
+        <h3 style={{ margin: 0, color: colors.text }}>
+          {title}
+        </h3>
+
+        <span
+          style={{
+            background:
+              mode === 'OFF'
+                ? '#35485b'
+                : mode === 'MANUAL'
+                  ? '#285b78'
+                  : '#285b4b',
+            color: '#fff',
+            padding: '6px 12px',
+            borderRadius: 20,
+            fontSize: 12,
+            fontWeight: 800,
+          }}
+        >
+          {mode}
+        </span>
+      </div>
+
+      <p style={{ color: colors.muted, lineHeight: 1.8 }}>
+        {description}
       </p>
 
-      {mode === 'OFF' ? (
-        <p className="muted">این عملیات خاموش است.</p>
-      ) : (
+      {mode === 'OFF' && (
+        <div style={{ color: colors.muted, padding: 8 }}>
+          این عملیات خاموش است.
+        </div>
+      )}
+
+      {mode !== 'OFF' && (
         <>
-          {simulation.isFetching || simulation.isPending ? (
-            <p className="muted">
+          {simulation.isPending || simulation.isFetching ? (
+            <div style={{ color: colors.warning }}>
               در حال بررسی شرایط قرارداد...
-            </p>
+            </div>
           ) : simulation.isError ? (
-            <div className="notice" style={{ overflowWrap: 'anywhere' }}>
+            <div
+              style={{
+                color: colors.danger,
+                overflowWrap: 'anywhere',
+              }}
+            >
               <b>بررسی قرارداد موفق نبود.</b>
               <p>{errorText(simulation.error)}</p>
             </div>
           ) : simulationAvailable ? (
-            <div className="notice">
-              <b>شبیه‌سازی قرارداد موفق بود.</b>
-              <p>
-                این نتیجه تضمین‌کننده پرداخت یا موفقیت تراکنش نیست.
+            <div style={{ color: colors.success }}>
+              شبیه‌سازی قرارداد موفق بود.
+              <p style={{ color: colors.muted, fontSize: 12 }}>
+                شبیه‌سازی، تضمین موفقیت تراکنش واقعی نیست.
               </p>
-              {mode === 'MANUAL' && !manuallyVerified && (
-                <p>
-                  برای فعال‌شدن ارسال، دکمه بررسی دوباره شرایط را بزن.
-                </p>
-              )}
             </div>
           ) : (
-            <p className="muted">
+            <div style={{ color: colors.muted }}>
               هنوز نتیجه قابل تأییدی دریافت نشده است.
-            </p>
+            </div>
           )}
 
-          {gateOk === false && gateMessage && (
-            <div className="notice">{gateMessage}</div>
+          {gateOk === false && (
+            <div
+              style={{
+                background: '#493321',
+                color: colors.warning,
+                borderRadius: 10,
+                padding: 11,
+                marginTop: 10,
+                lineHeight: 1.8,
+              }}
+            >
+              {gateMessage}
+            </div>
           )}
 
           {mode === 'MANUAL' && (
-            <>
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr',
+                gap: 9,
+                marginTop: 13,
+              }}
+            >
               <button
                 type="button"
                 disabled={busy}
                 onClick={checkAgain}
               >
-                {busy ? 'در حال بررسی...' : 'بررسی دوباره شرایط'}
+                {busy
+                  ? 'در حال بررسی...'
+                  : 'بررسی دوباره شرایط'}
               </button>
 
               <button
@@ -208,29 +301,67 @@ function ActionPanel({
                   ? 'در انتظار تأیید کیف پول...'
                   : 'ارسال تراکنش و تأیید در کیف پول'}
               </button>
-            </>
+
+              {!canSend && (
+                <small style={{ color: colors.warning }}>
+                  برای ارسال، کیف پول باید متصل و روی شبکه BNB Smart Chain باشد.
+                </small>
+              )}
+
+              {simulationReady && gateOk && canSend && (
+                <small style={{ color: colors.success }}>
+                  بررسی دوباره موفق شد؛ برای ادامه باید تراکنش را در کیف پول خودت تأیید کنی.
+                </small>
+              )}
+            </div>
           )}
 
           {mode === 'AUTO' && (
-            <p className="muted">
+            <div
+              style={{
+                background: '#193c35',
+                color: colors.success,
+                padding: 11,
+                borderRadius: 10,
+                marginTop: 12,
+                lineHeight: 1.8,
+              }}
+            >
               بررسی خودکار هر ۳۰ ثانیه انجام می‌شود.
-              در حالت AUTO هیچ تراکنزی ارسال نمی‌شود.
-            </p>
+              <b> در حالت AUTO هیچ تراکنزی ارسال نمی‌شود.</b>
+            </div>
           )}
         </>
       )}
 
       {sendError && (
-        <div className="notice" style={{ overflowWrap: 'anywhere' }}>
+        <div
+          style={{
+            color: colors.danger,
+            marginTop: 12,
+            overflowWrap: 'anywhere',
+          }}
+        >
           خطای ارسال: {errorText(sendError)}
         </div>
       )}
 
       {txHash && (
-        <div className="notice" style={{ overflowWrap: 'anywhere' }}>
-          <b>تراکنش به کیف پول فرستاده شد.</b>
-          <p>هش تراکنش:</p>
-          <code>{txHash}</code>
+        <div
+          style={{
+            background: '#193c35',
+            borderRadius: 10,
+            padding: 12,
+            marginTop: 12,
+            overflowWrap: 'anywhere',
+          }}
+        >
+          <b style={{ color: colors.success }}>
+            درخواست تراکنش به کیف پول فرستاده شد.
+          </b>
+
+          <p style={{ color: colors.muted }}>هش تراکنش:</p>
+          <code style={{ color: colors.text }}>{txHash}</code>
 
           {receipt.isLoading && (
             <p>در انتظار تأیید شبکه...</p>
@@ -238,16 +369,22 @@ function ActionPanel({
 
           {receipt.isSuccess &&
             receipt.data?.status === 'success' && (
-              <p>تراکنش با موفقیت در شبکه تأیید شد.</p>
+              <p style={{ color: colors.success }}>
+                تراکنش در شبکه تأیید شد.
+              </p>
             )}
 
           {receipt.isSuccess &&
             receipt.data?.status === 'reverted' && (
-              <p>تراکنش در شبکه ناموفق شد و برگشت خورد.</p>
+              <p style={{ color: colors.danger }}>
+                تراکنش ناموفق شد و برگشت خورد.
+              </p>
             )}
 
           {receipt.isError && (
-            <p>دریافت رسید تراکنش با خطا روبه‌رو شد.</p>
+            <p style={{ color: colors.danger }}>
+              دریافت رسید تراکنش با خطا روبه‌رو شد.
+            </p>
           )}
         </div>
       )}
@@ -291,17 +428,21 @@ export default function SmartGlobalActions({
 
   const blockUpdatedAt = Number(block.dataUpdatedAt || 0);
 
-  const blockchainTimeMs = block.data?.timestamp && blockUpdatedAt
-    ? Number(block.data.timestamp) * 1000 +
-      Math.max(0, clockTick - blockUpdatedAt)
-    : null;
+  const blockchainTimeMs =
+    block.data?.timestamp && blockUpdatedAt
+      ? Number(block.data.timestamp) * 1000 +
+        Math.max(0, clockTick - blockUpdatedAt)
+      : null;
 
   const utcTime = blockchainTimeMs
     ? new Date(blockchainTimeMs).toISOString().slice(11, 19)
     : 'در حال دریافت...';
 
   const blockUtc = blockchainTimeMs
-    ? new Date(blockchainTimeMs).toISOString().replace('T', ' ').slice(0, 19) + ' UTC'
+    ? new Date(blockchainTimeMs)
+        .toISOString()
+        .replace('T', ' ')
+        .slice(0, 19) + ' UTC'
     : 'هنوز دریافت نشده';
 
   const id = Number(accountId || 0);
@@ -349,10 +490,10 @@ export default function SmartGlobalActions({
     isConnected && sameWallet && correctNetwork
   );
 
-  // قانون Gift:
+  // قانون اختصاصی Gift:
   // هر دو شاخه خالی باشند، یا فقط یک شاخه فعال باشد
-  // و تعداد اعضای آن شاخه حداکثر ۹ نفر باشد.
-  // فعال بودن هم‌زمان هر دو شاخه، محرومیت از Gift است.
+  // و تعداد اعضای شاخه فعال حداکثر ۹ نفر باشد.
+  // اگر هر دو شاخه فعال باشند، Gift غیرفعال است.
   const giftDataReady =
     totalLeft !== null &&
     totalRight !== null &&
@@ -425,9 +566,6 @@ export default function SmartGlobalActions({
     }
   };
 
-  // Pay Reward:
-  // حساب باید ثبت‌شده باشد، امتیاز باید بیشتر از صفر باشد
-  // و بیش از ۲۴ ساعت از Reward قبلی گذشته باشد.
   const payGateOk =
     payStatusData === true &&
     points !== null &&
@@ -438,7 +576,8 @@ export default function SmartGlobalActions({
   let payGateMessage = '';
 
   if (payStatusData !== true) {
-    payGateMessage = 'وضعیت ثبت حساب Pay تأیید نشده است؛ ارسال غیرفعال است.';
+    payGateMessage =
+      'وضعیت ثبت حساب Pay تأیید نشده است؛ ارسال غیرفعال است.';
   } else if (points === null) {
     payGateMessage = 'امتیاز Pay هنوز دریافت نشده است.';
   } else if (points <= 0n) {
@@ -446,128 +585,150 @@ export default function SmartGlobalActions({
   } else if (rewardHours === null) {
     payGateMessage = 'زمان آخرین Reward هنوز دریافت نشده است.';
   } else if (rewardHours <= 24n) {
-    payGateMessage = 'برای Pay Reward باید بیش از ۲۴ ساعت از Reward قبلی گذشته باشد.';
+    payGateMessage =
+      'برای Pay Reward باید بیش از ۲۴ ساعت از Reward قبلی گذشته باشد.';
   }
 
+  const sectionStyle = {
+    background: colors.panel,
+    border: `1px solid ${colors.border}`,
+    borderRadius: 16,
+    padding: 14,
+    margin: '16px 0',
+    color: colors.text,
+  };
+
+  const infoStyle = {
+    background: colors.card,
+    border: `1px solid ${colors.border}`,
+    borderRadius: 12,
+    padding: 13,
+    marginBottom: 12,
+    lineHeight: 1.9,
+  };
+
   return (
-    <section
-      style={{
-        border: '1px solid #8885',
-        borderRadius: 12,
-        padding: 14,
-        margin: '16px 0',
-      }}
-    >
-      <h3>بررسی و اجرای عملیات SmartGlobal</h3>
+    <section style={sectionStyle}>
+      <h2
+        style={{
+          color: colors.accent,
+          marginTop: 3,
+          fontSize: 20,
+        }}
+      >
+        مدیریت SmartGlobal
+      </h2>
 
-      <div className="notice">
-        <b>ساعت جهانی و زمان بلاک‌چین</b>
-        <p dir="ltr">UTC: {utcTime}</p>
-        <p dir="ltr">آخرین زمان بلاک BNB: {blockUtc}</p>
-        {block.isError && (
-          <p>دریافت زمان بلاک‌چین با خطا روبه‌رو شد.</p>
-        )}
-        <p>
-          ساعت UTC برای نمایش است؛ شرایط واقعی ارسال را قرارداد تعیین می‌کند.
-        </p>
-      </div>
-
-      <p>
-        هر عملیات جداگانه بررسی می‌شود. ارسال فقط با تأیید
-        مستقیم خودت در کیف پول انجام می‌شود.
+      <p style={{ color: colors.muted, lineHeight: 1.8 }}>
+        بررسی وضعیت حساب و اجرای عملیات Gift، Distribute و Pay Reward.
       </p>
 
-      {!connected && (
-        <div className="notice">
-          برای بررسی، یک آدرس کیف پول انتخاب کن.
-        </div>
-      )}
+      <div style={infoStyle}>
+        <b style={{ color: colors.accent }}>
+          وضعیت اتصال و امنیت
+        </b>
 
-      {connected && !canSend && (
-        <div className="notice">
-          برای ارسال واقعی، باید همین آدرس انتخاب‌شده را به کیف پول
-          وصل کنی و شبکه BNB Smart Chain فعال باشد.
-          آدرس‌های فقط‌جهت‌مشاهده امکان امضا ندارند.
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            gap: 9,
+            marginTop: 12,
+          }}
+        >
+          <StatCard
+            label="کیف پول"
+            value={canSend ? 'متصل و آماده امضا' : 'فقط خواندن / غیرمتصل'}
+          />
+          <StatCard
+            label="شبکه"
+            value={correctNetwork ? 'BNB Smart Chain' : 'شبکه نادرست'}
+          />
         </div>
-      )}
 
-      <div className="stats">
-        <div className="stat">
-          <small>SmartGlobal ID</small>
-          <b>{id || '—'}</b>
-        </div>
+        {!connected && (
+          <p style={{ color: colors.warning }}>
+            برای دریافت اطلاعات، یک آدرس کیف پول انتخاب کن.
+          </p>
+        )}
 
-        <div className="stat">
-          <small>وضعیت حساب Pay</small>
-          <b>
-            {payStatusData === true
+        {connected && !canSend && (
+          <p style={{ color: colors.warning }}>
+            برای ارسال واقعی، همین آدرس باید به کیف پول متصل باشد
+            و شبکه BNB Smart Chain فعال باشد.
+          </p>
+        )}
+      </div>
+
+      <div style={infoStyle}>
+        <b style={{ color: colors.accent }}>
+          زمان بلاک‌چین
+        </b>
+        <p dir="ltr">UTC: {utcTime}</p>
+        <p dir="ltr">آخرین زمان بلاک: {blockUtc}</p>
+        {block.isError && (
+          <p style={{ color: colors.warning }}>
+            دریافت زمان بلاک‌چین با خطا روبه‌رو شد.
+          </p>
+        )}
+        <small style={{ color: colors.muted }}>
+          زمان برای نمایش است؛ شرایط واقعی عملیات را قرارداد بررسی می‌کند.
+        </small>
+      </div>
+
+      <h3 style={{ color: colors.accent }}>
+        اطلاعات حساب و موجودی
+      </h3>
+
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+          gap: 9,
+        }}
+      >
+        <StatCard label="SmartGlobal ID" value={id || '—'} />
+        <StatCard
+          label="وضعیت حساب Pay"
+          value={
+            payStatusData === true
               ? 'فعال'
               : payStatusData === false
                 ? 'غیرفعال'
-                : 'در حال دریافت'}
-          </b>
-        </div>
-
-        <div className="stat">
-          <small>ساعت سپری‌شده از Reward</small>
-          <b>{numberText(hoursData)}</b>
-        </div>
-
-        <div className="stat">
-          <small>مجموع امتیاز Pay</small>
-          <b>{numberText(pointsData)}</b>
-        </div>
-
-        <div className="stat">
-          <small>چپ کل</small>
-          <b>{numberText(totalLeft)}</b>
-        </div>
-
-        <div className="stat">
-          <small>راست کل</small>
-          <b>{numberText(totalRight)}</b>
-        </div>
-
-        <div className="stat">
-          <small>Gift دریافتی USDT</small>
-          <b>{tok(giftReceived)}</b>
-        </div>
-
-        <div className="stat">
-          <small>روز از آخرین Gift</small>
-          <b>{numberText(daysSinceGift)}</b>
-        </div>
-
-        <div className="stat">
-          <small>Caller Reward USDT</small>
-          <b>{tok(callerReward)}</b>
-        </div>
-
-        <div className="stat">
-          <small>ساعت از آخرین Caller</small>
-          <b>{numberText(hoursSinceCaller)}</b>
-        </div>
-
-        <div className="stat">
-          <small>ساعت از آخرین خرید</small>
-          <b>{numberText(hoursSinceBuy)}</b>
-        </div>
-
-        <div className="stat">
-          <small>موجودی بانک USDT</small>
-          <b>{tok(bankBalance)}</b>
-        </div>
-
-        <div className="stat">
-          <small>اندازه فهرست Gift</small>
-          <b>{numberText(giftListSize)}</b>
-        </div>
+                : 'در حال دریافت'
+          }
+        />
+        <StatCard label="اعضای کل شاخه چپ" value={numberText(totalLeft)} />
+        <StatCard label="اعضای کل شاخه راست" value={numberText(totalRight)} />
+        <StatCard label="امتیاز Pay" value={numberText(points)} />
+        <StatCard label="ساعت از Reward" value={numberText(rewardHours)} />
+        <StatCard label="Gift دریافتی USDT" value={tok(giftReceived)} />
+        <StatCard label="روز از آخرین Gift" value={numberText(daysSinceGift)} />
+        <StatCard label="Caller Reward USDT" value={tok(callerReward)} />
+        <StatCard label="ساعت از آخرین Caller" value={numberText(hoursSinceCaller)} />
+        <StatCard label="ساعت از آخرین خرید" value={numberText(hoursSinceBuy)} />
+        <StatCard label="موجودی بانک USDT" value={tok(bankBalance)} />
+        <StatCard label="اندازه فهرست Gift" value={numberText(giftListSize)} />
       </div>
 
-      <hr />
+      <div style={{ ...infoStyle, marginTop: 14 }}>
+        <b style={{ color: colors.accent }}>
+          قانون اختصاصی Gift در ORBITRA
+        </b>
+        <p>
+          اگر هر دو شاخه خالی باشند، یا فقط یک شاخه فعال باشد
+          و تعداد اعضای آن حداکثر ۹ نفر باشد، شرط شاخه‌ها برقرار است.
+        </p>
+        <p style={{ color: colors.warning }}>
+          اگر هر دو شاخه فعال باشند، Gift در ORBITRA غیرفعال می‌ماند.
+        </p>
+        <small style={{ color: colors.muted }}>
+          این قانون اختصاصی برنامه است و قانون قرارداد اصلی را تغییر نمی‌دهد.
+        </small>
+      </div>
 
       <ActionPanel
-        title="Gift"
+        title="🎁 Gift"
         mode={giftMode}
         simulation={giftSimulation}
         canSend={canSend}
@@ -575,54 +736,49 @@ export default function SmartGlobalActions({
         gateMessage={
           !giftDataReady
             ? 'اطلاعات شاخه‌ها یا امتیاز هنوز کامل دریافت نشده است؛ ارسال غیرفعال است.'
-            : 'شرط Gift برقرار نیست: هر دو شاخه نباید هم‌زمان فعال باشند؛ شاخه فعال باید حداکثر ۹ نفر داشته باشد و امتیاز صفر باشد.'
+            : 'طبق قانون اختصاصی ORBITRA، هر دو شاخه نباید هم‌زمان فعال باشند؛ شاخه فعال باید حداکثر ۹ نفر و امتیاز صفر باشد.'
         }
-        description="بررسی و ثبت‌نام Gift در قرارداد SmartGlobalBank."
+        description="بررسی شرایط و ثبت‌نام در فهرست Gift قرارداد SmartGlobalBank."
       />
 
       <ActionPanel
-        title="Distribute"
+        title="🌐 Distribute"
         mode={distributeMode}
         simulation={distributeSimulation}
         canSend={canSend}
-        description="شرایط Distribute مستقیماً از قرارداد شبیه‌سازی می‌شود. موجودی، زمان و محدودیت‌های قرارداد باید تأیید شوند."
+        description="شرایط موجودی بانک، زمان و محدودیت‌های قرارداد مستقیماً شبیه‌سازی می‌شود. اگر قرارداد اجازه ندهد، ارسال فعال نخواهد شد."
       />
 
       <ActionPanel
-        title="Pay Reward"
+        title="💰 Pay Reward"
         mode={payMode}
         simulation={paySimulation}
         canSend={canSend}
         gateOk={payGateOk}
         gateMessage={payGateMessage}
-        description="ثبت حساب، امتیاز و زمان Reward بررسی می‌شود. شرایط نهایی نیز باید توسط قرارداد تأیید شود."
+        description="وضعیت ثبت حساب، امتیاز و زمان آخرین Reward بررسی می‌شود. شرایط نهایی را قرارداد تعیین می‌کند."
       />
 
-      <hr />
-
-      <div className="notice">
-        <b>نکات مهم</b>
-
-        <p>
-          حالت AUTO فقط بررسی می‌کند و هیچ تراکنزی ارسال نمی‌کند.
-          هر تراکنش ممکن است کارمزد BNB داشته باشد.
-        </p>
-
-        <p>
-          شرط شاخه‌های Gift در این قسمت کنترل برنامه است؛
-          قرارداد مستقرشده را تغییر نمی‌دهد.
-          شبیه‌سازی موفق نیز تضمین پرداخت یا موفقیت نهایی نیست.
-        </p>
-
-        <p>
-          زمان دقیق آخرین Distribute در ABI فعلی به‌صورت یک تابع
-          خواندنی موجود نیست؛ به همین دلیل شمارش معکوس ساختگی نمایش داده نمی‌شود.
-        </p>
-
-        <p>
-          پیش از تأیید، نام تابع، آدرس قرارداد و جزئیات تراکنش
-          را در کیف پول خودت بررسی کن.
-        </p>
+      <div
+        style={{
+          ...infoStyle,
+          marginTop: 16,
+          borderColor: '#80623b',
+        }}
+      >
+        <b style={{ color: colors.warning }}>
+          نکات مهم پیش از تراکنش
+        </b>
+        <ul style={{ paddingRight: 20, lineHeight: 2 }}>
+          <li>OFF: عملیات خاموش است.</li>
+          <li>MANUAL: فقط پس از بررسی دوباره و تأیید کیف پول اجرا می‌شود.</li>
+          <li>AUTO: فقط اطلاعات را بررسی می‌کند و هیچ تراکنزی نمی‌فرستد.</li>
+          <li>هر تراکنش ممکن است کارمزد BNB داشته باشد.</li>
+          <li>شبیه‌سازی موفق تضمین پرداخت یا موفقیت نهایی نیست.</li>
+        </ul>
+        <small style={{ color: colors.muted }}>
+          آدرس قرارداد و جزئیات تراکنش را پیش از امضا در کیف پول بررسی کن.
+        </small>
       </div>
     </section>
   );
