@@ -112,7 +112,31 @@ export default function AssetDetailScreen({
     : coin.homepage || coin.website || '';
 
   const explorer = getExplorer(coin, network);
+  const circulatingSupply = Number(coin.circulating_supply);
+  const totalSupply = Number(coin.total_supply);
 
+  const hasSupplySplit =
+    coin.circulating_supply != null &&
+    coin.total_supply != null &&
+    Number.isFinite(circulatingSupply) &&
+    Number.isFinite(totalSupply) &&
+    circulatingSupply >= 0 &&
+    totalSupply >= circulatingSupply;
+
+  const outsideSupply = hasSupplySplit
+    ? totalSupply - circulatingSupply
+    : null;
+
+  const releasedPercent = hasSupplySplit && totalSupply > 0
+    ? circulatingSupply / totalSupply * 100
+    : null;
+
+  const outsidePercent = hasSupplySplit && totalSupply > 0
+    ? outsideSupply / totalSupply * 100
+    : null;
+
+  const supplyPercentText = (value) =>
+    value === null ? '—' : `${value.toFixed(2)}٪`;
   const stats = [
     ['رتبه بازار', coin.market_cap_rank ? `#${coin.market_cap_rank}` : '—'],
     ['ارزش بازار', money(coin.market_cap)],
@@ -121,9 +145,15 @@ export default function AssetDetailScreen({
     ['پایین‌ترین قیمت ۲۴ ساعت', money(coin.low_24h)],
     ['بالاترین قیمت تاریخی', money(coin.ath)],
     ['پایین‌ترین قیمت تاریخی', money(coin.atl)],
-        ['عرضه در گردش', compact(coin.circulating_supply)],
-    ['عرضه کل', compact(coin.total_supply)],
-    ['حداکثر عرضه', compact(coin.max_supply)],
+    ['عرضه در گردش', compact(coin.circulating_supply)],
+['عرضه کل', compact(coin.total_supply)],
+['حداکثر عرضه', compact(coin.max_supply)],
+['آزادشده (در گردش)', hasSupplySplit
+  ? `${compact(circulatingSupply)} · ${supplyPercentText(releasedPercent)}`
+  : 'ناموجود'],
+['خارج از گردش (برآوردی)', hasSupplySplit
+  ? `${compact(outsideSupply)} · ${supplyPercentText(outsidePercent)}`
+  : 'ناموجود'],
     ['ارزش رقیق‌شده', money(coin.fully_diluted_valuation)],
   ];
 
