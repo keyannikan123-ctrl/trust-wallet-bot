@@ -72,8 +72,9 @@ async function fetchGeckoTerminalTotalSupply(chainId, address) {
     optimism: 'optimism',
     base: 'base',
     avalanche: 'avax',
-    solana: 'solana',
-    fantom: 'ftm'
+        solana: 'solana',
+    fantom: 'ftm',
+    pulsechain: 'pulsechain'
   };
 
   const network = networks[
