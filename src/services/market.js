@@ -1,3 +1,4 @@
+
 const API = 'https://api.coingecko.com/api/v3';
 const DEX_API = 'https://api.dexscreener.com/latest/dex';
 const PAPRIKA_API = 'https://api.coinpaprika.com/v1';
@@ -58,6 +59,45 @@ function explorerUrl(chainId, address) {
   if (!base) return '';
 
   return base + encodeURIComponent(address);
+}
+
+// دریافت عرضه کل توکن از GeckoTerminal
+async function fetchGeckoTerminalTotalSupply(chainId, address) {
+  const networks = {
+    bsc: 'bsc',
+    'binance-smart-chain': 'bsc',
+    ethereum: 'eth',
+    polygon: 'polygon_pos',
+    arbitrum: 'arbitrum',
+    optimism: 'optimism',
+    base: 'base',
+    avalanche: 'avax',
+    solana: 'solana',
+    fantom: 'ftm'
+  };
+
+  const network = networks[
+    String(chainId || '').toLowerCase()
+  ];
+
+  if (!network || !address) return null;
+
+  try {
+    const data = await getJSON(
+      `https://api.geckoterminal.com/api/v2/networks/${network}/tokens/${encodeURIComponent(address)}`
+    );
+
+    const supply = toNumber(
+      data?.data?.attributes?.total_supply
+    );
+
+    return supply !== null && supply > 0
+      ? supply
+      : null;
+  } catch (error) {
+    console.warn('GeckoTerminal supply unavailable:', error);
+    return null;
+  }
 }
 
 async function getJSON(url, timeoutMs = 18000) {
@@ -272,7 +312,9 @@ async function fetchBinanceMarket() {
       network: 'Binance'
     };
   });
-}// دریافت بازار و مشخص‌کردن منبع اطلاعات
+}
+
+// دریافت بازار و مشخص‌کردن منبع اطلاعات
 export async function fetchMarketCoins(page = 1) {
   try {
     const data = await fetchCoinGeckoMarket(page);
@@ -660,7 +702,9 @@ function removeDuplicates(items, query = '') {
       (Number(a.liquidity) || 0)
     );
   });
-}// جستجوی هم‌زمان در CoinGecko و DexScreener
+}
+
+// جستجوی هم‌زمان در CoinGecko و DexScreener
 export async function searchMarketAssets(query) {
   const q = String(query || '').trim();
 
@@ -1204,6 +1248,22 @@ async function fetchDexDetails(asset) {
       } catch (error) {
         // اطلاعات ساختگی نمایش داده نمی‌شود.
       }
+    }
+  }
+
+  // دریافت عرضه کل از GeckoTerminal بدون تغییر عرضه قبلی
+  if (
+    updated.total_supply == null &&
+    !isSmartGlobalSgt
+  ) {
+    const geckoTotalSupply =
+      await fetchGeckoTerminalTotalSupply(
+        pair.chainId,
+        pair.baseToken.address
+      );
+
+    if (geckoTotalSupply !== null) {
+      updated.total_supply = geckoTotalSupply;
     }
   }
 
