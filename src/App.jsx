@@ -490,8 +490,13 @@ export default function App() {
       const coin = coins.find((item) => item.id === alert.coin);
       if (!coin) return false;
 
-      const crossed =
-        Number(coin.current_price) >= Number(alert.price);
+      const currentPrice = Number(coin.current_price);
+const targetPrice = Number(alert.price);
+
+const crossed =
+  alert.direction === 'below'
+    ? currentPrice <= targetPrice
+    : currentPrice >= targetPrice;
 
       return crossed && !triggeredAlerts.includes(alert.id);
     });
