@@ -246,12 +246,12 @@ export default function MarketWorkspace({
         }}
       >
         <h2 style={{ margin: '0 0 8px', fontSize: 21 }}>
-          بازار ارزهای دیجیتال
-        </h2>
-        <p style={{ margin: '0 0 14px', opacity: 0.7, fontSize: 13 }}>
-          قیمت زنده و بررسی ارزهای دیجیتال
-        </p>
-        <input
+  بازار زنده ارزهای دیجیتال
+</h2>
+<p style={{ margin: '0 0 14px', opacity: 0.7, fontSize: 13 }}>
+  قیمت زنده و بررسی ارزهای دیجیتال
+</p>
+<input
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="جست‌وجو: BNB، BTC، ETH یا آدرس قرارداد"
